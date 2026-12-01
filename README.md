@@ -423,6 +423,16 @@ A `deny` rule on `bash` applies to every shell command.
 `fetch_url` reaches public addresses only. It refuses this machine, private
 networks and link-local addresses, and checks again on every redirect.
 
+A file has to be read before `edit` or `write` changes it, and a change made
+outside since then is not written over.
+
+`punani --print "question"` answers once and exits (add `--json`; the prompt
+can come from standard input). Nothing that would ask is allowed there.
+`punani --continue` resumes the latest session of the project, `--plan` starts
+in plan mode, and `@path/to/file` in a message attaches that file. An
+automatic switch after a rate limit never moves from a free model to one that
+may cost money.
+
 Rules are an ordered list and the last match wins:
 
 ```
@@ -865,6 +875,9 @@ $ punani --resume ses_mvgkk6lnikjk51
 | Command | Effect |
 | --- | --- |
 | `/help` | list every command |
+| `/plan` | turn plan mode on or off: read and search only |
+| `/undo` | take back the last turn's file edits, not what shell commands did |
+| `/compact` | fold the earlier conversation into a summary |
 | `/skill <words>` | find a skill, or read one with `/skill load <name>` |
 | `/models [filter]` | list models, optionally by provider or substring |
 | `/model <provider/model>` | set the default model |

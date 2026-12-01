@@ -684,7 +684,7 @@
             <div class="stack">
               <img src="/logo.png" alt="" />
               <h2>Punani powerd</h2>
-              <p>Ask for a change. You approve every write and every command before it runs, and every edit shows a diff first.</p>
+              <p>Ask for a change. Edits show a diff. Rewriting a file, or running a command that does more than read, asks you first.</p>
               <div class="tags"><span class="pill gold" id="empty-open" style="cursor:pointer"><span class="orb">◇</span>Open a project</span></div>
               <div class="tags">
                 <span>read &middot; write &middot; edit</span>
@@ -1058,7 +1058,7 @@
         const empty = document.createElement("div");
         empty.className = "empty";
         empty.id = "empty";
-        empty.innerHTML = `<div class="stack"><img src="/logo.png" alt="" /><h2>Punani powerd</h2><p>Ask for a change. You approve every write and every command before it runs, and every edit shows a diff first.</p></div>`;
+        empty.innerHTML = `<div class="stack"><img src="/logo.png" alt="" /><h2>Punani powerd</h2><p>Ask for a change. Edits show a diff. Rewriting a file, or running a command that does more than read, asks you first.</p></div>`;
         if (!messages?.length) {
           log.appendChild(empty);
           return;

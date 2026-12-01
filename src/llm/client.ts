@@ -1,4 +1,5 @@
 import { LlmError, classifyHttpError, classifyNetworkError } from "./errors.js"
+import { fetchWithRetry } from "./retry.js"
 
 export interface ToolDefinition {
   name: string
@@ -31,6 +32,11 @@ export interface ChatMessage {
   content: string | ContentPart[] | null
   /** Tool calls requested by the assistant. */
   toolCalls?: ToolCall[]
+  /**
+   * The answer exactly as the provider built it, kept when it holds thinking
+   * that has to go back unchanged. Only the client that made it reads it.
+   */
+  providerBlocks?: unknown[]
   /** For role=tool: which call this answers. */
   toolCallId?: string
   /** For role=tool: the tool name. */
@@ -55,6 +61,7 @@ export interface CompletionResult {
   /** Reasoning text, when the model exposes it separately. */
   reasoning?: string
   toolCalls: ToolCall[]
+  providerBlocks?: unknown[]
   usage: Usage
   /** Model actually used, which may differ from the requested one (router models). */
   modelID: string
@@ -395,12 +402,12 @@ export class LlmClient implements ChatClient {
 
     let response: Response
     try {
-      response = await fetch(url, {
+      response = await fetchWithRetry(url, {
         method: "POST",
         headers,
         body: JSON.stringify(body),
         signal: controller.signal,
-      })
+      }, request.signal)
     } catch (error) {
       if (request.signal?.aborted) {
         throw new LlmError({
@@ -416,7 +423,8 @@ export class LlmClient implements ChatClient {
       request.signal?.removeEventListener("abort", onAbort)
     }
 
-    if (stream) {
+    // A refused request carries its reason in the body, so that is still read.
+    if (stream && response.ok) {
       return { response, text: "" }
     }
 

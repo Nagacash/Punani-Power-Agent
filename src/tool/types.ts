@@ -1,3 +1,4 @@
+import type { FileTracker } from "./file-tracker.js"
 import type { ToolDefinition } from "../llm/client.js"
 
 /**
@@ -24,6 +25,8 @@ export interface FileChange {
 export interface ToolContext {
   /** Absolute project root. */
   projectRoot: string
+  /** What has been read and changed. When given, a file must be read before it is changed. */
+  files?: FileTracker
   /**
    * Directories that may be read from outside the project, such as the skill
    * library. A skill refers to its own files, and the agent has to be able to

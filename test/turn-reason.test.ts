@@ -45,7 +45,7 @@ const noopContext: ToolContext = {
 }
 
 function logText(): string {
-  const file = path.join(stateDir, "punani.log")
+  const file = path.join(stateDir, "punani-powerd", "punani.log")
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ""
 }
 

@@ -9,12 +9,15 @@ import { SessionStore, toChatMessages, type SessionMeta } from "./session/store.
 import { startApp, createPrompter, COMMAND_NAMES, type AppDeps, type Prompter, type SecretPrompter } from "./cli/repl.js"
 import { errorLine, infoLine, successLine, warnLine } from "./ui/render.js"
 import { style } from "./ui/theme.js"
-import type { ModelInfo } from "./provider/types.js"
+import { isFree, type ModelInfo } from "./provider/types.js"
 import type { ChatMessage } from "./llm/client.js"
 
 interface CliOptions {
   project?: string
   resume?: string
+  continueLast?: boolean
+  plan?: boolean
+  print?: string
   model?: string
   provider?: string
   listModels?: boolean
@@ -64,6 +67,19 @@ function parseArgs(argv: string[]): CliOptions {
       case "--project":
         options.project = argv[++i]
         break
+      case "-c":
+      case "--continue":
+        options.continueLast = true
+        break
+      case "--plan":
+        options.plan = true
+        break
+      case "--print": {
+        // The prompt may follow, or come in on standard input.
+        const next = argv[i + 1]
+        options.print = next !== undefined && !next.startsWith("-") ? argv[++i]! : ""
+        break
+      }
       case "-r":
       case "--resume":
         options.resume = argv[++i]
@@ -156,6 +172,9 @@ Options:
   -m, --model <ref>      model to use, as provider/model
   -p, --provider <id>    provider to prefer when picking a model
   -r, --resume <id>      resume a previous session
+  -c, --continue         resume the latest session of this project
+      --print [prompt]   answer one prompt and exit (stdin if no prompt; add --json)
+      --plan             start in plan mode: read and search only
       --models           list every configured model and exit
       --free             with --models, only zero-cost models
       --providers        list every configured provider and exit
@@ -361,10 +380,28 @@ async function main(): Promise<number> {
   const registry = new ProviderRegistry(config)
   const sessions = new SessionStore()
 
-  const prompter = createPrompter({
-    commands: COMMAND_NAMES,
-    projectRoot: options.project ?? process.cwd(),
-  })
+  // A one-off run has nobody to prompt, and standard input may hold its text.
+  let printPrompt = options.print
+  if (printPrompt === "" && !process.stdin.isTTY) {
+    let piped = ""
+    for await (const chunk of process.stdin) piped += chunk
+    printPrompt = piped.trim()
+  }
+  if (printPrompt === "") {
+    errorLine('--print needs a prompt: punani --print "what does src/main.ts do?"')
+    return 1
+  }
+  const prompter =
+    printPrompt === undefined
+      ? createPrompter({ commands: COMMAND_NAMES, projectRoot: options.project ?? process.cwd() })
+      : {
+          ask: async (): Promise<string> => { throw new Error("this run is not interactive") },
+          askSecret: async (): Promise<string> => { throw new Error("this run is not interactive") },
+          close: (): void => {},
+          echoesInput: true,
+          clearPending: (): void => {},
+          onInterrupt: (): void => {},
+        }
   const { ask, askSecret, close, echoesInput, clearPending } = prompter
 
   try {
@@ -407,7 +444,7 @@ async function main(): Promise<number> {
     if (options.listModels) {
       const all = await registry.allModels()
       const models = options.freeOnly
-        ? all.filter((model) => model.cost.input === 0 && model.cost.output === 0)
+        ? all.filter(isFree)
         : all
       if (options.json) {
         process.stdout.write(`${JSON.stringify(models, null, 2)}\n`)
@@ -549,6 +586,15 @@ async function main(): Promise<number> {
       warnLine(`${model.name} has no tool support. The agent will not be able to use its tools.`)
     }
 
+    if (options.continueLast && !options.resume) {
+      const latest = sessions
+        .list()
+        .filter((entry) => entry.projectRoot === projectRoot && entry.messageCount > 0)
+        .sort((a, b) => b.updated - a.updated)[0]
+      if (latest) options.resume = latest.id
+      else process.stderr.write("no earlier session for this project, starting a new one\n")
+    }
+
     // Resume a previous session if asked.
     let resume: { meta: SessionMeta; messages: ChatMessage[] } | undefined
     if (options.resume) {
@@ -558,11 +604,27 @@ async function main(): Promise<number> {
         return 1
       }
       resume = { meta: stored.meta, messages: toChatMessages(stored.messages) }
-      infoLine(`resuming session ${stored.meta.id} (${stored.messages.length} messages)`)
+      if (printPrompt === undefined) infoLine(`resuming session ${stored.meta.id} (${stored.messages.length} messages)`)
     }
 
     const provider = registry.providers().find((entry) => entry.id === model.providerID)
     const providerName = provider?.name ?? model.providerID
+
+    if (printPrompt !== undefined) {
+      const { runPrint } = await import("./cli/print.js")
+      return await runPrint({
+        prompt: printPrompt,
+        json: options.json,
+        plan: options.plan,
+        config,
+        registry,
+        sessions,
+        session: resume?.meta ?? sessions.create(projectRoot, model.id, model.providerID),
+        history: resume?.messages ?? [],
+        model,
+        projectRoot,
+      })
+    }
 
     const deps: AppDeps = {
       config,
@@ -578,6 +640,7 @@ async function main(): Promise<number> {
         session: resume?.meta ?? sessions.create(projectRoot, model.id, model.providerID),
         messages: resume?.messages ?? [],
         tools: [],
+        plan: options.plan,
       },
       resume,
       askSecret,

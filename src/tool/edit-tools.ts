@@ -3,6 +3,11 @@ import { diffStats, diffLines } from "./diff.js"
 import { ToolError, ensureInsideProject, readTextFile } from "./fsutil.js"
 import { declinedResult, type Tool, type ToolContext, type ToolResult } from "./types.js"
 
+function mustBeKnown(context: ToolContext, target: { absolute: string; relative: string }, content: string): void {
+  const problem = context.files?.problem(target.absolute, content, target.relative)
+  if (problem) throw new ToolError(problem)
+}
+
 /** Create a file or replace its whole content. */
 export const writeTool: Tool = {
   name: "write",
@@ -23,6 +28,7 @@ export const writeTool: Tool = {
     const content = String(args.content ?? "")
     const existed = fs.existsSync(target.absolute)
     const previous = existed ? readTextFile(target.absolute) : ""
+    if (existed) mustBeKnown(context, target, previous)
 
     // Show the user the exact change before anything is written.
     context.previewDiff(target.relative, previous, content)
@@ -43,6 +49,8 @@ export const writeTool: Tool = {
       return declinedResult(`to write ${target.relative}`, outcome)
     }
 
+    // The file can change while a permission prompt waits.
+    if (existed) mustBeKnown(context, target, readTextFile(target.absolute))
     const applied = await context.mutate({
       path: target.absolute,
       content,
@@ -55,6 +63,7 @@ export const writeTool: Tool = {
         isError: true,
       }
     }
+    context.files?.record(target.absolute, existed ? previous : undefined, content)
     const stats = diffStats(previous, content)
     return {
       output: `${existed ? "Updated" : "Created"} ${target.relative} (+${stats.additions} -${stats.deletions})`,
@@ -95,6 +104,7 @@ export const editTool: Tool = {
     }
 
     const content = readTextFile(target.absolute)
+    mustBeKnown(context, target, content)
     const occurrences = countOccurrences(content, oldString)
     if (occurrences === 0) {
       throw new ToolError(
@@ -130,6 +140,7 @@ export const editTool: Tool = {
       return declinedResult(`to edit ${target.relative}`, outcome)
     }
 
+    mustBeKnown(context, target, readTextFile(target.absolute))
     const applied = await context.mutate({
       path: target.absolute,
       content: updated,
@@ -142,6 +153,7 @@ export const editTool: Tool = {
         isError: true,
       }
     }
+    context.files?.record(target.absolute, content, updated)
     const stats = diffStats(content, updated)
     return {
       output: `Edited ${target.relative} (+${stats.additions} -${stats.deletions}, ${occurrences} replacement${occurrences === 1 ? "" : "s"})`,

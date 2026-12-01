@@ -35,6 +35,8 @@ export interface ProviderConfig {
 }
 
 export interface ModelCost {
+  /** True when the provider states no price. Zero then means nothing. */
+  unknown?: boolean
   /** USD per 1M input tokens. */
   input: number
   /** USD per 1M output tokens. */
@@ -101,8 +103,14 @@ export function estimateCost(cost: ModelCost, inputTokens: number, outputTokens:
   return input + output
 }
 
+/** True only when the price is known to be nothing. */
+export function isFree(model: { cost: ModelCost }): boolean {
+  return !model.cost.unknown && model.cost.input === 0 && model.cost.output === 0
+}
+
 export function formatCost(cost: ModelCost): string {
-  if (cost.input === 0 && cost.output === 0) return "free"
+  if (cost.unknown) return "price unknown"
+  if (isFree({ cost })) return "free"
   const format = (value: number): string => {
     if (value === 0) return "0"
     if (value < 0.01) return value.toFixed(4)

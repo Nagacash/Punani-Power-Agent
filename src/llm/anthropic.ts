@@ -1,5 +1,6 @@
 import type { ChatMessage, ChatRequest, CompletionResult, ToolCall, Usage } from "./client.js"
 import { LlmError, classifyHttpError, classifyNetworkError } from "./errors.js"
+import { fetchWithRetry } from "./retry.js"
 
 /**
  * The Anthropic Messages API.
@@ -28,6 +29,21 @@ export interface AnthropicClientOptions {
 /** The thinking budget, per effort level. */
 const BUDGET: Record<string, number> = { low: 1_024, medium: 4_096, high: 8_192 }
 
+/**
+ * How a model is asked to think.
+ *
+ * From the 4.6 models on, the model decides how much and is given an effort
+ * level, and the newest refuse a token budget. Older ones only take a budget.
+ */
+export function thinkingStyle(model: string): "adaptive" | "budget" {
+  if (/claude-(fable|mythos)/.test(model)) return "adaptive"
+  // "claude-opus-5-5", not the older "claude-3-7-sonnet". A date is not a minor version.
+  const match = /claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(model)
+  if (!match) return "budget"
+  const major = Number(match[1])
+  return major >= 5 || (major === 4 && Number(match[2] ?? 0) >= 6) ? "adaptive" : "budget"
+}
+
 interface AnthropicBlock {
   type: string
   /** Marks a block as cached, so the provider keeps it between turns. */
@@ -35,6 +51,7 @@ interface AnthropicBlock {
   text?: string
   thinking?: string
   signature?: string
+  data?: string
   id?: string
   name?: string
   input?: unknown
@@ -86,13 +103,15 @@ export class AnthropicClient {
 
   private body(request: ChatRequest, stream: boolean): Record<string, unknown> {
     const { system, messages } = toAnthropicMessages(request.messages)
+    const effort = request.reasoningEffort
+    const adaptive = thinkingStyle(request.model) === "adaptive"
     const body: Record<string, unknown> = {
       model: request.model,
       messages,
       stream,
-      // Anthropic will not answer without a limit, and it will not think
-      // beyond it.
-      max_tokens: (request.maxOutputTokens ?? 8_192) + (request.reasoningEffort ? BUDGET[request.reasoningEffort]! : 0),
+      // Anthropic will not answer without a limit, and thinking counts
+      // towards it. A budget is added on top of the room for the answer.
+      max_tokens: request.maxOutputTokens ?? (adaptive ? (effort ? 32_000 : 16_000) : 8_192 + (effort ? BUDGET[effort]! : 0)),
     }
     if (system) body.system = system
     if (request.tools?.length) {
@@ -104,8 +123,12 @@ export class AnthropicClient {
         ...(index === request.tools!.length - 1 ? { cache_control: { type: "ephemeral" } } : {}),
       }))
     }
-    if (request.reasoningEffort) {
-      body.thinking = { type: "enabled", budget_tokens: BUDGET[request.reasoningEffort]! }
+    if (effort && adaptive) {
+      // "summarized" so there is something to show while the model thinks.
+      body.thinking = { type: "adaptive", display: "summarized" }
+      body.output_config = { effort }
+    } else if (effort) {
+      body.thinking = { type: "enabled", budget_tokens: BUDGET[effort]! }
     }
     if (request.temperature !== undefined) body.temperature = request.temperature
     return body
@@ -160,6 +183,7 @@ export class AnthropicClient {
 
     return {
       content: text2,
+      providerBlocks: keptBlocks(blocks),
       reasoning: thinking.trim() !== "" ? thinking : undefined,
       toolCalls,
       usage,
@@ -207,8 +231,11 @@ export class AnthropicClient {
       if (answer) request.onToken?.(answer)
       return {
         content: answer,
+        providerBlocks: keptBlocks(blocks),
         reasoning: thinking.trim() !== "" ? thinking : undefined,
-        toolCalls: [],
+        toolCalls: blocks
+          .filter((block) => block.type === "tool_use" && block.name)
+          .map((block, index) => ({ id: block.id ?? `call_${index}`, name: block.name!, arguments: JSON.stringify(block.input ?? {}) })),
         usage: {
           inputTokens: Number(payload?.usage?.input_tokens ?? 0),
           outputTokens: Number(payload?.usage?.output_tokens ?? 0),
@@ -236,6 +263,7 @@ export class AnthropicClient {
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ""
+    const blocks = new Map<number, AnthropicBlock>()
 
     try {
       while (true) {
@@ -281,6 +309,7 @@ export class AnthropicClient {
 
           if (type === "content_block_start") {
             const block = event?.content_block
+            if (block?.type) blocks.set(Number(event.index ?? 0), { ...block })
             if (block?.type === "tool_use") {
               const index = Number(event.index ?? 0)
               toolAcc.set(index, { id: block.id ?? `call_${index}`, name: block.name ?? "", args: "" })
@@ -290,6 +319,12 @@ export class AnthropicClient {
 
           if (type === "content_block_delta") {
             const delta = event?.delta
+            const building = blocks.get(Number(event.index ?? 0))
+            if (building) {
+              if (delta?.type === "text_delta") building.text = (building.text ?? "") + delta.text
+              if (delta?.type === "thinking_delta") building.thinking = (building.thinking ?? "") + delta.thinking
+              if (delta?.type === "signature_delta") building.signature = (building.signature ?? "") + delta.signature
+            }
             if (delta?.type === "text_delta" && typeof delta.text === "string") {
               content += delta.text
               request.onToken?.(delta.text)
@@ -326,8 +361,13 @@ export class AnthropicClient {
       .map(([, entry]) => ({ id: entry.id, name: entry.name, arguments: entry.args || "{}" }))
       .filter((call) => call.name)
 
+    for (const [index, block] of blocks) {
+      if (block.type === "tool_use") block.input = parseArguments(toolAcc.get(index)?.args || "{}")
+    }
+
     return {
       content,
+      providerBlocks: keptBlocks([...blocks.entries()].sort(([a], [b]) => a - b).map(([, block]) => block)),
       reasoning: thinking.trim() !== "" ? thinking : undefined,
       toolCalls,
       usage,
@@ -345,12 +385,12 @@ export class AnthropicClient {
 
     let response: Response
     try {
-      response = await fetch(url, {
+      response = await fetchWithRetry(url, {
         method: "POST",
         headers: this.headers(),
         body: JSON.stringify(this.body(request, stream)),
         signal: controller.signal,
-      })
+      }, request.signal)
     } catch (error) {
       if (request.signal?.aborted) {
         throw new LlmError({
@@ -366,9 +406,15 @@ export class AnthropicClient {
       request.signal?.removeEventListener("abort", onAbort)
     }
 
-    if (stream) return { response, text: "" }
+    if (stream && response.ok) return { response, text: "" }
     return { response, text: await response.text() }
   }
+}
+
+/** The blocks to send back as they are: only needed when the answer holds thinking. */
+function keptBlocks(blocks: AnthropicBlock[]): AnthropicBlock[] | undefined {
+  const thinks = blocks.some((block) => block.type === "thinking" || block.type === "redacted_thinking")
+  return thinks ? blocks.filter((block) => block.type !== "text" || block.text) : undefined
 }
 
 /**
@@ -402,6 +448,10 @@ export function toAnthropicMessages(messages: ChatMessage[]): {
     }
 
     if (message.role === "assistant") {
+      if (message.providerBlocks?.length) {
+        push(out, "assistant", [...(message.providerBlocks as AnthropicBlock[])])
+        continue
+      }
       const blocks: AnthropicBlock[] = []
       const text = messageTextOf(message)
       if (text) blocks.push({ type: "text", text })

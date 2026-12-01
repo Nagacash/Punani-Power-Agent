@@ -31,7 +31,11 @@ import { formatTaskSummary } from "../agent/task-summary.js"
 import { SessionStore, type SessionMeta } from "../session/store.js"
 import { type ChatMessage } from "../llm/client.js"
 import type { ModelInfo } from "../provider/types.js"
-import { modelKey } from "../provider/types.js"
+import { formatCost, isFree, modelKey } from "../provider/types.js"
+import { compactConversation } from "../agent/compact.js"
+import { expandMentions } from "../agent/mentions.js"
+import { PLAN_PROMPT, planTools } from "../agent/plan.js"
+import { FileTracker } from "../tool/file-tracker.js"
 import { diskMutate } from "../tool/fsutil.js"
 import type { Tool, ToolContext } from "../tool/types.js"
 import {
@@ -93,6 +97,10 @@ export interface AppDeps {
     tools: Tool[]
     /** Stops the turn that is running, when there is one. */
     abort?: () => void
+    /** What has been read and changed in this session. */
+    files?: FileTracker
+    /** True while only the reading tools are offered. */
+    plan?: boolean
   }
   /** The MCP tools, so the tool set can be rebuilt when the project moves. */
   mcpTools?: Tool[]
@@ -116,6 +124,7 @@ export interface AppDeps {
 export async function startApp(deps: AppDeps): Promise<void> {
   const { config, sessions, ask } = deps
   const permissions = new PermissionEngine(config.permissions())
+  deps.state.files ??= new FileTracker()
   // The session and the conversation are already open. The app fills in the
   // rest, and the commands can replace them afterwards.
   const session = deps.state.session
@@ -180,8 +189,11 @@ export async function startApp(deps: AppDeps): Promise<void> {
     if (!deps.echoesInput) {
       userLine(input)
     }
-    sessions.append(deps.state.session, { role: "user", content: input, timestamp: Date.now() })
-    deps.state.messages.push({ role: "user", content: input })
+    const mentioned = expandMentions(input, deps.projectRoot, permissions, deps.state.files)
+    for (const file of mentioned.attached) infoLine(`attached ${file}`)
+    for (const file of mentioned.skipped) warnLine(`not attached: ${file}`)
+    sessions.append(deps.state.session, { role: "user", content: mentioned.content, timestamp: Date.now() })
+    deps.state.messages.push({ role: "user", content: mentioned.content })
 
     await runTurn(deps, permissions)
     if (exitRequested) break
@@ -299,8 +311,10 @@ async function runTurn(deps: AppDeps, permissions: PermissionEngine): Promise<vo
   // already running is never killed, and the turn waits for it for ever.
   const controller = new AbortController()
 
+  deps.state.files?.beginTurn()
   const context: ToolContext = {
     projectRoot,
+    files: deps.state.files,
     allowedReadDirs: defaultRoots(projectRoot).map((root) => root.path),
     // Ctrl+C aborts this signal. A tool that is running reads it and stops.
     signal: controller.signal,
@@ -347,7 +361,8 @@ async function runTurn(deps: AppDeps, permissions: PermissionEngine): Promise<vo
     },
     deps.promptParts ?? {},
   )
-  const withSystem: ChatMessage[] = [{ role: "system", content: system }, ...messages]
+  const rules = deps.state.plan ? `${system}\n\n${PLAN_PROMPT}` : system
+  const withSystem: ChatMessage[] = [{ role: "system", content: rules }, ...messages]
 
   const onSigint = (): void => controller.abort()
   process.on("SIGINT", onSigint)
@@ -360,7 +375,7 @@ async function runTurn(deps: AppDeps, permissions: PermissionEngine): Promise<vo
       {
         client,
         model,
-        tools,
+        tools: deps.state.plan ? planTools(tools) : tools,
         projectRoot,
         context,
         skills: deps.skills,
@@ -564,9 +579,9 @@ async function reportError(error: import("../llm/errors.js").LlmError, deps: App
     for (const alternative of alternatives) {
       const key = modelKey(alternative)
       const price =
-        alternative.cost.input === 0 && alternative.cost.output === 0
+        isFree(alternative)
           ? style.green("free")
-          : style.gray(`$${alternative.cost.input}/$${alternative.cost.output} per 1M`)
+          : style.gray(formatCost(alternative.cost))
       process.stdout.write(
         `    ${style.cyan(key)} ${style.gray(`· ${alternative.name}`)} ${price}` +
           `${alternative.toolSupport ? "" : style.yellow(" (no tool support)")}\n`,
@@ -637,7 +652,47 @@ async function handleCommand(
       return "handled"
     }
 
+    case "plan": {
+      deps.state.plan = !deps.state.plan
+      infoLine(deps.state.plan ? "plan mode on: reading and searching only. /plan again to turn it off." : "plan mode off")
+      return "handled"
+    }
+    case "undo": {
+      const undone = deps.state.files?.undo()
+      if (!undone) {
+        infoLine("nothing to undo: no file was changed by the edit or write tools in this session")
+        return "handled"
+      }
+      const shown = (file: string): string => path.relative(deps.projectRoot, file) || file
+      for (const file of undone.restored) successLine(`restored ${shown(file)}`)
+      for (const file of undone.skipped) warnLine(`left alone, changed since: ${shown(file)}`)
+      if (undone.restored.length > 0) {
+        // The model has to know, or it keeps working from what it wrote.
+        const note = `[the user undid your last file changes: ${undone.restored.map(shown).join(", ")}]`
+        deps.state.messages.push({ role: "user", content: note })
+        deps.sessions.append(deps.state.session, { role: "user", content: note, timestamp: Date.now() })
+      }
+      return "handled"
+    }
+    case "compact": {
+      const model = deps.state.model
+      const provider = deps.registry.providers().find((entry) => entry.id === model.providerID)
+      if (!provider) {
+        errorLine(`provider "${model.providerID}" is no longer configured`)
+        return "handled"
+      }
+      const client = createClient(provider, deps.registry.keyFor(provider).key, deps.config.headers(provider.id))
+      const folded = await compactConversation(client, model, deps.state.messages, { keepRecent: 2 })
+      if (folded.folded === 0) {
+        infoLine("nothing was folded: the conversation is short, or the summary could not be written")
+        return "handled"
+      }
+      deps.state.messages = folded.messages
+      successLine(`folded ${folded.folded} earlier message(s) into a summary`)
+      return "handled"
+    }
     case "new": {
+      deps.state.files?.reset()
       const session = sessions.create(deps.projectRoot, deps.state.model.id, deps.state.model.providerID)
       deps.state.session = session
       deps.state.messages = []
@@ -664,6 +719,7 @@ async function handleCommand(
     }
 
     case "move": {
+      deps.state.files?.reset()
       if (!argument) {
         infoLine(`this project is ${deps.projectRoot}`)
         return "handled"
@@ -731,7 +787,7 @@ async function handleCommand(
         }
         unavailable += models.filter((model) => model.status !== "active").length
         let list = models
-        if (onlyFree) list = list.filter((model) => model.cost.input === 0 && model.cost.output === 0)
+        if (onlyFree) list = list.filter(isFree)
         if (substring) {
           const needle = substring.toLowerCase()
           list = list.filter(
@@ -1356,7 +1412,7 @@ async function handleCommand(
         const when = new Date(entry.updated).toLocaleString()
         process.stdout.write(`  ${style.cyan(entry.id)} ${style.white(entry.title.padEnd(40).slice(0, 40))} ${style.gray(when)}\n`)
       }
-      infoLine("resume with: punani resume <id>")
+      infoLine("resume with: punani --resume <id>, or the latest one with: punani --continue")
       return "handled"
     }
 
@@ -1395,6 +1451,7 @@ async function handleCommand(
     }
 
     case "clear": {
+      deps.state.files?.reset()
       deps.state.messages = []
       successLine("conversation cleared")
       return "handled"
@@ -1450,6 +1507,9 @@ const COMMANDS: [string, string][] = [
     ["/history", "list previous sessions"],
     ["/session", "show the current session"],
     ["/clear", "clear the conversation"],
+    ["/compact", "fold the earlier conversation into a summary"],
+    ["/plan", "turn plan mode on or off: read and search only"],
+    ["/undo", "take back the last turn's file edits (not what shell commands did)"],
     ["/context", "show the system prompt"],
     ["/config", "show config paths and permissions"],
     ["/image", "configure image generation (kling or an OpenAI-compatible endpoint)"],

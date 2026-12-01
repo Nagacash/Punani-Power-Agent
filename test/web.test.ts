@@ -47,8 +47,8 @@ before(async () => {
       if (request.url === "/v1/chat/completions") {
         const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {}
         // Keyed off the request count only. The agent sends one request per
-        // step, so this walks the script in order: edit, then bash, then the
-        // final answer.
+        // step, so this walks the script in order: read, edit, then bash, then
+        // the final answer.
         step++
         // The turn makes a picture. The preview pane should pick it up.
         if (step === 1) {
@@ -56,6 +56,13 @@ before(async () => {
         }
         let message: any
         if (step === 1) {
+          // A file is read before it is edited.
+          message = {
+            role: "assistant",
+            content: "",
+            tool_calls: [{ id: "call_read", type: "function", function: { name: "read", arguments: JSON.stringify({ path: "hello.txt" }) } }],
+          }
+        } else if (step === 2) {
           message = {
             role: "assistant",
             content: "",
@@ -74,7 +81,7 @@ before(async () => {
               },
             ],
           }
-        } else if (step === 2) {
+        } else if (step === 3) {
           // A command that can lose work. That one asks.
           message = {
             role: "assistant",

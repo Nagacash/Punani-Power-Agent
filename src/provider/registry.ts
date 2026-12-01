@@ -3,7 +3,7 @@ import { log } from "../core/logger.js"
 import { redactError } from "../core/redact.js"
 import { fetchCatalog, type CatalogResult } from "./catalog.js"
 import { BUILTIN_PROVIDERS, type ModelOverride } from "./builtin.js"
-import { modelKey, type ModelInfo, type ProviderConfig, type ProviderState } from "./types.js"
+import { isFree, modelKey, type ModelInfo, type ProviderConfig, type ProviderState } from "./types.js"
 
 export interface ProviderStatus {
   provider: ProviderConfig
@@ -81,7 +81,8 @@ export class ProviderRegistry {
           toolSupport: true,
           reasoning: false,
           vision: false,
-          cost: { input: 0, output: 0, currency: "USD" },
+          // A guess made while offline says nothing about the price.
+          cost: { input: 0, output: 0, currency: "USD", unknown: !provider.anonymous && provider.id !== "freellmapi" },
           status: "active",
           origin: "builtin",
         }),
@@ -104,6 +105,8 @@ export class ProviderRegistry {
             input: override.cost.input ?? model.cost.input,
             output: override.cost.output ?? model.cost.output,
             currency: model.cost.currency,
+            // A price the user wrote down is a known one.
+            unknown: false,
           }
         : model.cost,
       status: override.status ?? model.status,
@@ -202,12 +205,13 @@ export class ProviderRegistry {
       if (!model.toolSupport) score += 50
       if (!usable.has(model.providerID)) score += 40
       // Free before paid: the whole point of the free tiers.
-      if (model.cost.input !== 0 || model.cost.output !== 0) score += 8
+      if (!isFree(model)) score += 8
       if (model.providerID === failed.providerID) score -= 2
       return score
     }
 
     return models
+      .filter((model) => usable.has(model.providerID))
       .filter((model) => model.id !== failed.id || model.providerID !== failed.providerID)
       .sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))
       .slice(0, 5)
@@ -257,11 +261,11 @@ export class ProviderRegistry {
       // A throttled provider is likely still throttled.
       if (model.providerID === failed.providerID) score += 20
       // Free before paid.
-      if (model.cost.input !== 0 || model.cost.output !== 0) score += 8
+      if (!isFree(model)) score += 8
       return score
     }
 
-    return open.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))
+    return keepFree(failed, open).sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))
   }
 
   /** Status of every provider, for the `/providers` view. */
@@ -277,6 +281,17 @@ export class ProviderRegistry {
     }
     return out
   }
+}
+
+/**
+ * An automatic switch never starts to cost money.
+ *
+ * Unless the user is already on a model with a stated price, only models that
+ * are known to be free can take over. Choosing a paid one is the user's call.
+ */
+export function keepFree(failed: ModelInfo, candidates: ModelInfo[]): ModelInfo[] {
+  const paying = !isFree(failed) && !failed.cost.unknown
+  return paying ? candidates : candidates.filter(isFree)
 }
 
 export function overrideFor(config: ConfigStore, key: string): ModelOverride | undefined {

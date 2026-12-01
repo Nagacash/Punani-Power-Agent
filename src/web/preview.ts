@@ -122,6 +122,16 @@ export function previewMayRead(type: string): boolean {
   return CODE_TYPES.test(type)
 }
 
+/**
+ * Stand-ins for the browser's storage.
+ *
+ * The preview is sandboxed without an origin, where touching localStorage
+ * throws and takes the whole page script with it. Giving the page an origin
+ * would undo the sandbox, so it gets storage that lasts until the page
+ * reloads and no longer.
+ */
+const STORAGE_STANDIN = `<script>for(const n of["localStorage","sessionStorage"]){try{window[n].length}catch{const m=new Map();Object.defineProperty(window,n,{configurable:true,value:{getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}})}}</script>`
+
 export type PreviewMode = "static" | "url" | "file" | "off"
 
 /**
@@ -406,6 +416,10 @@ export class PreviewServer extends EventEmitter {
     if (base) {
       // "/style.css" means the root of the site, which here is the preview.
       html = html.replace(/(\s(?:src|href|poster)\s*=\s*["'])\/(?!\/|preview\/)/gi, (_all, start) => start + base)
+      // First, so it is there before any script of the page.
+      const opening = /<head(\s[^>]*)?>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html)
+      const at = opening ? opening.index + opening[0].length : 0
+      html = html.slice(0, at) + STORAGE_STANDIN + html.slice(at)
       bytes = Buffer.from(html, "utf8")
     }
     if (!isIndex || html.includes("/preview/live")) return bytes
