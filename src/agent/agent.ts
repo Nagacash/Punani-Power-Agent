@@ -7,7 +7,7 @@ import type { ModelInfo } from "../provider/types.js"
 import { estimateCost, modelKey } from "../provider/types.js"
 import { toDefinition, type Tool, type ToolContext, type ToolResult } from "../tool/types.js"
 import { compactConversation, compactionBudget, shouldCompact } from "./compact.js"
-import { closeOpenCalls, repairHistory } from "./history.js"
+import { closeOpenCalls, repairHistory, withoutProviderBlocks } from "./history.js"
 import type { Skill } from "../skills/loader.js"
 
 /** The system prompt. It states the operating rules the agent must follow. */
@@ -267,7 +267,9 @@ export async function runAgentTurn(options: AgentOptions, history: ChatMessage[]
   const toolMap = new Map(tools.map((tool) => [tool.name, tool]))
   // A session saved by an earlier version can hold a call with no result.
   // A provider refuses that for ever, so it is repaired before it is sent.
-  const messages = repairHistory(history)
+  // Thinking is only owed back during the turn that produced it. An older
+  // block can stop matching a conversation that has since changed.
+  const messages = repairHistory(history).map(withoutProviderBlocks)
   let inputTokens = 0
   let outputTokens = 0
   let cost = 0
@@ -426,6 +428,7 @@ export async function runAgentTurn(options: AgentOptions, history: ChatMessage[]
       role: "assistant",
       content: completion.content,
       toolCalls: completion.toolCalls.length ? completion.toolCalls : undefined,
+      providerBlocks: completion.providerBlocks,
     }
     messages.push(assistantMessage)
     added.push(assistantMessage)

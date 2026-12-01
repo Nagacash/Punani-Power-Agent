@@ -107,7 +107,7 @@ export async function fetchOpenAICompatible(
       toolSupport: detectToolSupport(row),
       reasoning: detectReasoning(row),
       vision: detectVision(row),
-      cost: parsePricing(row),
+      cost: provider.anonymous ? { input: 0, output: 0, currency: "USD" } : parsePricing(row),
       status: "active",
       origin: "catalog",
     } satisfies ModelInfo
@@ -120,11 +120,16 @@ export async function fetchOpenAICompatible(
  *
  * OpenRouter and friends quote USD *per token* as a decimal string
  * (`"0.00000015"` = $0.15 per million). Convert to per-million so the number
- * in the UI is readable. A provider that quotes no pricing is treated as free.
+ * in the UI is readable. A provider that quotes no price has an unknown one,
+ * which is not the same as free.
  */
 export function parsePricing(row: any): ModelCost {
   const pricing = row?.pricing
-  if (!pricing || typeof pricing !== "object") return { input: 0, output: 0, currency: "USD" }
+  const unknown: ModelCost = { input: 0, output: 0, currency: "USD", unknown: true }
+  if (!pricing || typeof pricing !== "object") return unknown
+  const quoted = [pricing.prompt ?? pricing.input, pricing.completion ?? pricing.output]
+  // OpenRouter writes -1 for a router whose price depends on where it sends you.
+  if (quoted.every((value) => value === undefined || value === null) || quoted.some((value) => Number(value) < 0)) return unknown
   const perToken = (value: unknown): number => {
     const number = typeof value === "string" ? Number(value) : typeof value === "number" ? value : Number.NaN
     if (!Number.isFinite(number)) return 0

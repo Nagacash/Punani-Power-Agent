@@ -1,5 +1,6 @@
 import type { ChatClient, ChatMessage } from "../llm/client.js"
 import type { ModelInfo } from "../provider/types.js"
+import { withoutProviderBlocks } from "./history.js"
 
 /**
  * Compaction.
@@ -147,7 +148,8 @@ export async function compactConversation(
   }
   const folded: ChatMessage = { role: "user", content: `${HANDOVER}\n\n${summary}` }
 
-  return { messages: [...system, folded, ...recent], folded: older.length, summary, usage }
+  // The thinking in the kept part was made after what has just been folded.
+  return { messages: [...system, folded, ...recent.map(withoutProviderBlocks)], folded: older.length, summary, usage }
 }
 
 const HANDOVER =

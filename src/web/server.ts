@@ -9,6 +9,8 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { ConfigStore, MEDIA_API_KEY_IDS } from "../config/store.js"
 import { ProviderRegistry } from "../provider/registry.js"
+import { expandMentions } from "../agent/mentions.js"
+import { FileTracker } from "../tool/file-tracker.js"
 import { SessionStore, toChatMessages, type SessionMeta } from "../session/store.js"
 import { buildTools } from "../tool/registry.js"
 import { createSkillTools } from "../tool/skill.js"
@@ -16,7 +18,7 @@ import { defaultRoots, discoverSkills, groupSkills, renderGroupIndex } from "../
 import { McpRegistry } from "../mcp/registry.js"
 import { buildSystemPrompt, describeProject, runAgentTurn, DEFAULT_MAX_STEPS } from "../agent/agent.js"
 import { formatTaskSummary } from "../agent/task-summary.js"
-import { modelKey } from "../provider/types.js"
+import { formatCost, isFree, modelKey } from "../provider/types.js"
 import { loadAlwaysOn, renderAlwaysOn } from "../agent/prompt.js"
 import { buildRoutes, renderRoutes } from "../skills/routing.js"
 import { stopDevServers } from "../tool/dev.js"
@@ -166,6 +168,8 @@ export class WebServer {
   private readonly sessions: SessionStore
   private readonly registry: ProviderRegistry
   readonly preview: PreviewServer
+  /** What the agent has read, so it cannot change a file it has not seen. */
+  private readonly files = new FileTracker()
   /** MCP servers, started once and kept for the session. */
   private mcp?: McpRegistry
   private mcpTools: Tool[] = []
@@ -828,6 +832,7 @@ export class WebServer {
     }
 
     this.projectRoot = target
+    this.files.reset()
     this.preview.setProject(target)
     // A different project has its own skills and its own instructions.
     this.rescanSkills(target)
@@ -1471,7 +1476,9 @@ export class WebServer {
       content: transcriptOf(text, images),
       timestamp: Date.now(),
     })
-    this.messages.push({ role: "user", content: messageOf(text, images) })
+    const mentioned = expandMentions(text, this.projectRoot, new PermissionEngine(this.config.permissions()), this.files)
+    for (const file of mentioned.skipped) this.hub.send({ type: "notice", text: `Not attached: ${file}` })
+    this.messages.push({ role: "user", content: messageOf(mentioned.content, images) })
 
     // The turn runs in the background. Everything it produces arrives over the
     // event stream, so the request that started it can return immediately.
@@ -1541,7 +1548,9 @@ export class WebServer {
       },
     })
 
+    this.files.beginTurn()
     const context: ToolContext = {
+      files: this.files,
       allowedReadDirs: defaultRoots(this.projectRoot).map((root) => root.path),
       projectRoot: this.projectRoot,
       requestPermission: (request) =>
@@ -1857,8 +1866,8 @@ export class WebServer {
       const key = `${model.providerID}/${model.id}`
       list.push(key)
       costs[key] =
-        model.cost.input === 0 && model.cost.output === 0
-          ? "free"
+        model.cost.unknown || isFree(model)
+          ? formatCost(model.cost)
           : `$${model.cost.input}/$${model.cost.output} per 1M`
     }
     return { list, costs }

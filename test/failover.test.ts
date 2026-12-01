@@ -205,7 +205,8 @@ test("the free model on another provider comes first", async () => {
   const ranked = await registry.fallbackModels(makeModel("failed", "openrouter"))
   assert.deepEqual(
     ranked.map((model) => model.id),
-    ["elsewhere-free", "paid", "other-free"],
+    // The one that failed was free, so the paid one is not a fallback.
+    ["elsewhere-free", "other-free"],
   )
 })
 
@@ -281,7 +282,8 @@ test("over the wire: a throttled provider hands the turn to another one", async 
         response.end(
           JSON.stringify({
             object: "list",
-            data: [{ id, name: id, context_window: 32_000, supported_parameters: ["tools"] }],
+            // The price is stated: a free model only hands over to a known free one.
+            data: [{ id, name: id, context_window: 32_000, supported_parameters: ["tools"], pricing: { prompt: "0", completion: "0" } }],
           }),
         )
         return

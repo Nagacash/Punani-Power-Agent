@@ -84,6 +84,7 @@ export const readTool: Tool = {
     }
 
     const content = readTextFile(target.absolute)
+    context.files?.noteRead(target.absolute, content)
     const allLines = content.split("\n")
     const offset = Math.max(1, Number(args.offset ?? 1))
     const limit = Math.max(1, Number(args.limit ?? DEFAULT_LIMIT))

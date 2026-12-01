@@ -2,6 +2,12 @@ import type { ChatMessage, ToolCall } from "../llm/client.js"
 
 const NOT_RUN = "This call was not run: the turn ended first."
 
+export function withoutProviderBlocks(message: ChatMessage): ChatMessage {
+  if (!message.providerBlocks) return message
+  const { providerBlocks: _dropped, ...rest } = message
+  return rest
+}
+
 /**
  * Make every tool call and tool result a pair.
  *

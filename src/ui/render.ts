@@ -1,7 +1,7 @@
 import { style, symbol, truncate, visibleWidth } from "./theme.js"
 import { logoLines } from "./logo.js"
 import type { ModelInfo } from "../provider/types.js"
-import { formatCost } from "../provider/types.js"
+import { formatCost, isFree } from "../provider/types.js"
 
 /**
  * Rendering helpers.
@@ -123,8 +123,8 @@ export function modelTable(models: ModelInfo[], providerName: (id: string) => st
     model.contextWindow >= 1000 ? `${Math.round(model.contextWindow / 1000)}k` : String(model.contextWindow),
     model.toolSupport ? "yes" : "no",
     model.status,
-    model.cost.input === 0 && model.cost.output === 0
-      ? "free"
+    model.cost.unknown || isFree(model)
+      ? formatCost(model.cost)
       : `$${model.cost.input.toFixed(2)}/$${model.cost.output.toFixed(2)}`,
   ])
   const headers = ["MODEL", "PROVIDER", "CTX", "TOOLS", "STATUS", "COST/1M"]
