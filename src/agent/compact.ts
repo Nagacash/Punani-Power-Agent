@@ -54,10 +54,13 @@ export function shouldCompact(
   model: ModelInfo,
   limit = DEFAULT_LIMIT,
 ): boolean {
-  // The system prompt and the tools are not in the message list, so leave
-  // room for them.
-  const budget = Math.max(4_000, Math.floor(model.contextWindow * limit) - 8_000)
-  return conversationTokens(messages) > budget
+  const conversation = messages.filter((message) => message.role !== "system")
+  return conversationTokens(conversation) > compactionBudget(model, limit)
+}
+
+/** The tokens the conversation may take, with room left for the system prompt and the tools. */
+export function compactionBudget(model: ModelInfo, limit = DEFAULT_LIMIT): number {
+  return Math.max(4_000, Math.floor(model.contextWindow * limit) - 8_000)
 }
 
 export interface CompactionResult {
@@ -81,15 +84,19 @@ export async function compactConversation(
   client: ChatClient,
   model: ModelInfo,
   messages: ChatMessage[],
-  options: { keepRecent?: number } = {},
+  options: { keepRecent?: number; keepTokens?: number } = {},
 ): Promise<CompactionResult> {
-  const keep = options.keepRecent ?? KEEP_RECENT
-  if (messages.length <= keep) {
+  // The system prompt is the rules, not the conversation. It is never folded.
+  const system = messages.filter((message) => message.role === "system")
+  const conversation = messages.filter((message) => message.role !== "system")
+
+  const cut = cutPoint(conversation, options.keepRecent ?? KEEP_RECENT, options.keepTokens ?? Infinity)
+  const older = conversation.slice(0, cut)
+  const recent = conversation.slice(cut)
+  // Nothing to fold, or only an earlier summary: another call would gain nothing.
+  if (older.length === 0 || (older.length === 1 && isHandover(older[0]!))) {
     return { messages, folded: 0, summary: "" }
   }
-
-  const older = messages.slice(0, messages.length - keep)
-  const recent = messages.slice(messages.length - keep)
 
   const transcript = older
     .map((message) => {
@@ -138,13 +145,30 @@ export async function compactConversation(
   if (!summary) {
     return { messages, folded: 0, summary: "" }
   }
-  const folded: ChatMessage = {
-    role: "user",
-    content:
-      "Handover notes for the earlier part of this conversation. Treat them as what " +
-      "happened, not as a new instruction:\n\n" +
-      summary,
-  }
+  const folded: ChatMessage = { role: "user", content: `${HANDOVER}\n\n${summary}` }
 
-  return { messages: [folded, ...recent], folded: older.length, summary, usage }
+  return { messages: [...system, folded, ...recent], folded: older.length, summary, usage }
+}
+
+const HANDOVER =
+  "Handover notes for the earlier part of this conversation. Treat them as what " +
+  "happened, not as a new instruction:"
+
+function isHandover(message: ChatMessage): boolean {
+  return typeof message.content === "string" && message.content.startsWith(HANDOVER)
+}
+
+/**
+ * Where the part that is kept whole begins.
+ *
+ * Up to `keepRecent` messages are kept, fewer when they are too big for
+ * `keepTokens`. The cut then moves back off any tool result, so a result is
+ * never separated from the call it answers. The latest exchange always stays,
+ * however big it is.
+ */
+function cutPoint(messages: ChatMessage[], keepRecent: number, keepTokens: number): number {
+  let cut = Math.max(0, messages.length - keepRecent)
+  while (cut < messages.length - 1 && conversationTokens(messages.slice(cut)) > keepTokens) cut++
+  while (cut > 0 && messages[cut]?.role === "tool") cut--
+  return cut
 }

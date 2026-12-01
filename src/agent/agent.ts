@@ -6,7 +6,8 @@ import { LlmError } from "../llm/errors.js"
 import type { ModelInfo } from "../provider/types.js"
 import { estimateCost, modelKey } from "../provider/types.js"
 import { toDefinition, type Tool, type ToolContext, type ToolResult } from "../tool/types.js"
-import { compactConversation, shouldCompact } from "./compact.js"
+import { compactConversation, compactionBudget, shouldCompact } from "./compact.js"
+import { closeOpenCalls, repairHistory } from "./history.js"
 import type { Skill } from "../skills/loader.js"
 
 /** The system prompt. It states the operating rules the agent must follow. */
@@ -57,8 +58,8 @@ export function buildSystemPrompt(
     "- Never leave scratch files in the project. A throwaway script belongs in the system temp directory.",
     "",
     "How the work gets done:",
-    "- Reading, writing a file, editing it and running a command go through. Do not ask for permission, and do not narrate the steps: do the work.",
-    "- The app asks the user when a change can lose work: overwriting a file, rewriting one, or a command that deletes or publishes. That is the only time to stop and say why, in one line.",
+    "- Call tools directly. Do not ask for permission, and do not narrate the steps: do the work.",
+    "- The app asks the user when a change can lose work (overwriting or rewriting a file) and before any shell command that does more than read. That is the only time to stop and say why, in one line.",
     "- A declined call is a decision. Do not run it another way, do not try a different command for the same result, and do not build a workaround. Say what you need and wait.",
     "",
     "Skills:",
@@ -264,7 +265,9 @@ export async function runAgentTurn(options: AgentOptions, history: ChatMessage[]
   let model = options.model
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS
   const toolMap = new Map(tools.map((tool) => [tool.name, tool]))
-  const messages: ChatMessage[] = [...history]
+  // A session saved by an earlier version can hold a call with no result.
+  // A provider refuses that for ever, so it is repaired before it is sent.
+  const messages = repairHistory(history)
   let inputTokens = 0
   let outputTokens = 0
   let cost = 0
@@ -326,8 +329,12 @@ export async function runAgentTurn(options: AgentOptions, history: ChatMessage[]
 
     // A conversation that has grown past the limit is folded into a summary,
     // so the next turn still fits and still costs what it should.
-    if (shouldCompact(messages, model, options.compactionLimit ?? 0.5)) {
-      const folded = await compactConversation(client, model, messages)
+    const limit = options.compactionLimit ?? 0.5
+    if (shouldCompact(messages, model, limit)) {
+      // Keep at most half the budget whole, so the next step does not fold again.
+      const folded = await compactConversation(client, model, messages, {
+        keepTokens: Math.floor(compactionBudget(model, limit) / 2),
+      })
       if (folded.usage) {
         // The summary is a model call too, and it costs tokens. A long turn
         // can fold more than once, so the calls add up.
@@ -446,13 +453,12 @@ export async function runAgentTurn(options: AgentOptions, history: ChatMessage[]
           type: "notice",
           text: `${call.name} was already declined. The turn stops here instead of asking again.`,
         })
+        closeOpenCalls(messages, added)
         return { messages, added, usage: usage(), steps, compaction, stoppedReason: "declined" }
       }
       const result = await runToolCall(call, toolMap, context, messages, options, turn, added, model)
-      if (result?.stop) {
-        return { messages, added, usage: usage(), steps, compaction, stoppedReason: "aborted" }
-      }
-      if (signal?.aborted) {
+      if (result?.stop || signal?.aborted) {
+        closeOpenCalls(messages, added)
         return { messages, added, usage: usage(), steps, compaction, stoppedReason: "aborted" }
       }
     }

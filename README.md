@@ -407,14 +407,21 @@ The work goes through. What can lose work asks.
 | `search` | allow | `grep` and `glob` |
 | `edit` | allow | changing part of a file |
 | `write` | allow | creating a file |
-| `bash` | allow | running a shell command |
+| `bash` | allow | a shell command verified as read-only |
+| `bash-unverified` | ask | any other shell command, including `dev` |
 | `edit-destructive` | ask | a change that rewrites the file |
 | `write-destructive` | ask | replacing a file that is already there |
 | `bash-destructive` | ask | a command that deletes, overwrites or publishes |
 
-An agent that stops for every line is an agent the user has to watch, so the
-ordinary half of every tool goes through. The dangerous half has its own
-action, and that is the one that asks.
+Reading and editing files go through, and changes that can lose work ask. A
+shell command runs without asking only when every part of it is a known reading
+program (such as `ls`, `cat`, `grep` or `git status`) and every path stays in
+the project. This is a check on the command text, not a sandbox. A rule that
+allows a pattern such as `npm test*` also allows whatever is chained after it.
+A `deny` rule on `bash` applies to every shell command.
+
+`fetch_url` reaches public addresses only. It refuses this machine, private
+networks and link-local addresses, and checks again on every redirect.
 
 Rules are an ordered list and the last match wins:
 
@@ -814,7 +821,8 @@ around it are worth knowing.
   is delivered in, and neither can the fields in its frontmatter, so a
   cloned repository cannot write into the system prompt.
 - **The permission prompt is the gate.** `read` and `search` are allowed by
-  default; `write`, `edit` and `bash` ask. A decline is final.
+  default, as are ordinary `write` and `edit` calls. A shell command that does
+  more than read asks. A decline is final.
 
 ## Deploying
 

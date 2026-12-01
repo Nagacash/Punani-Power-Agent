@@ -10,8 +10,8 @@ import type { ToolContext } from "../src/tool/types.ts"
 /**
  * The agent gets on with the work.
  *
- * An ordinary edit, a new file and an ordinary command go through without
- * asking. What can lose work asks. The two halves of a tool have their own
+ * An ordinary edit, a new file and a read-only command go through without
+ * asking. What can lose work, or cannot be verified, asks. The two halves of a tool have their own
  * action, so the rules can tell them apart.
  */
 
@@ -72,15 +72,16 @@ test("an ordinary command goes through, a destructive one asks", async () => {
   const { context, asked } = recorder()
   context.projectRoot = root
 
-  await bashTool.run({ command: "npm test" }, context)
+  // The project has to exist, because the paths a command names are checked.
   await bashTool.run({ command: "grep -r foo ." }, context)
-  assert.deepEqual(asked, ["bash", "bash"], "running a command is ordinary work")
+  await bashTool.run({ command: "npm test" }, context)
+  assert.deepEqual(asked, ["bash", "bash-unverified"], "only a read-only command goes through")
 
   await bashTool.run({ command: "rm -rf build" }, context)
   await bashTool.run({ command: "git push --force origin main" }, context)
   assert.deepEqual(
     asked,
-    ["bash", "bash", "bash-destructive", "bash-destructive"],
+    ["bash", "bash-unverified", "bash-destructive", "bash-destructive"],
     "a command that can lose work asks",
   )
 })
