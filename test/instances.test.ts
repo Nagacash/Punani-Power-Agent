@@ -41,7 +41,8 @@ test("one registration cannot overwrite another", () => {
   const dir = path.join(paths.dataDir, "web-instances")
   try {
     registerWebInstance(record("127.0.0.1", 59001, "first"))
-    const [file] = fs.readdirSync(dir).filter((name) => name.includes("-59001-"))
+    const file = fs.readdirSync(dir).find((name) => name.includes("-59001-"))
+    assert.ok(file, "the first instance wrote its file")
     const before = fs.statSync(path.join(dir, file)).ino
     registerWebInstance(record("127.0.0.1", 59002, "second"))
     // No shared file is rewritten, so there is no stale copy to write back.
