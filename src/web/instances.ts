@@ -12,11 +12,14 @@ export interface WebInstanceRecord {
   started: number
 }
 
+/** What is on disk. The token never leaves this file except through storedInstance. */
+type StoredRecord = WebInstanceRecord & { token?: string }
+
 function registryFile(): string {
   return path.join(paths.dataDir, "web-instances.json")
 }
 
-function readAll(): WebInstanceRecord[] {
+function readAll(): StoredRecord[] {
   try {
     const raw = JSON.parse(fs.readFileSync(registryFile(), "utf8"))
     return Array.isArray(raw) ? raw : []
@@ -25,14 +28,16 @@ function readAll(): WebInstanceRecord[] {
   }
 }
 
-function writeAll(records: WebInstanceRecord[]): void {
+function writeAll(records: StoredRecord[]): void {
   fs.mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 })
   fs.writeFileSync(registryFile(), JSON.stringify(records, null, 2), { mode: 0o600 })
+  // mode only applies when the file is created; tighten one that already exists.
+  fs.chmodSync(registryFile(), 0o600)
 }
 
 /** Drop entries whose process is gone or port no longer answers. */
-export function pruneWebInstances(): WebInstanceRecord[] {
-  const kept: WebInstanceRecord[] = []
+export function pruneWebInstances(): StoredRecord[] {
+  const kept: StoredRecord[] = []
   for (const entry of readAll()) {
     try {
       process.kill(entry.pid, 0)
@@ -45,7 +50,7 @@ export function pruneWebInstances(): WebInstanceRecord[] {
   return kept
 }
 
-export function registerWebInstance(entry: WebInstanceRecord): void {
+export function registerWebInstance(entry: StoredRecord): void {
   const all = pruneWebInstances().filter((e) => !(e.host === entry.host && e.port === entry.port))
   all.push(entry)
   writeAll(all)
@@ -56,10 +61,18 @@ export function unregisterWebInstance(host: string, port: number): void {
 }
 
 export function listWebInstances(projectRoot?: string): WebInstanceRecord[] {
-  const all = pruneWebInstances()
+  const all: WebInstanceRecord[] = pruneWebInstances().map(({ token, ...record }) => record)
   if (!projectRoot) return all
   const norm = path.resolve(projectRoot)
   return all.filter((e) => path.resolve(e.projectRoot) === norm)
+}
+
+/**
+ * The running instance on a port, token included, for this user's own CLI.
+ * Reading it takes access to the owner-only file, not just to the port.
+ */
+export function storedInstance(port: number): StoredRecord | undefined {
+  return pruneWebInstances().find((e) => e.port === port)
 }
 
 export function nextTaskLabel(projectRoot: string): string {

@@ -118,12 +118,6 @@ function landingUrl(): string {
   return (configured || "https://punani.agency").replace(/\/+$/, "")
 }
 
-/** Did this request come from this machine? */
-function isLoopbackAddress(address: string | undefined): boolean {
-  if (!address) return false
-  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1"
-}
-
 /**
  * Escape a string for an AppleScript literal.
  *
@@ -295,6 +289,8 @@ export class WebServer {
       if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error
       throw new PortInUseError(this.boundPort, this.options.host)
     }
+    // Port 0 asks the system to choose; remember what it chose.
+    this.boundPort = this.port
 
     // "localhost" resolves to ::1 before 127.0.0.1 on most systems, and a
     // browser that only tries the first one gets "connection refused". Bind
@@ -326,6 +322,7 @@ export class WebServer {
       pid: process.pid,
       label: this.taskLabel,
       started: Date.now(),
+      token: this.token,
     })
 
     // Picking the default model means querying every provider's catalog. Do it
@@ -411,6 +408,15 @@ export class WebServer {
   private async handle(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", this.url)
 
+    // Before any route: the ones below answer without a token, and a rebound
+    // name on a page from the internet must not reach those either.
+    // The address the client used has to be one of ours.
+    if (!this.isOwnHost(request.headers.host ?? "")) {
+      response.writeHead(403, { "content-type": "text/plain", "cache-control": "no-store" })
+      response.end("forbidden")
+      return
+    }
+
     // The landing URL carries the token; hand it over as a cookie and clean up.
     if (url.pathname === "/" && url.searchParams.get("t")) {
       if (url.searchParams.get("t") !== this.token) {
@@ -436,22 +442,11 @@ export class WebServer {
     }
 
     // Unauthenticated, and it says nothing secret: it only lets another
-    // instance recognise this one and reuse it instead of failing.
+    // instance recognise this one and reuse it instead of failing. No token,
+    // project path or process id: any local process can ask.
     if (url.pathname === "/identify") {
       response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-      response.end(
-        JSON.stringify({
-          app: "punani-powerd",
-          version,
-          // The token is the sign-in credential. Hand it over only to a
-          // request that came from this machine, so a second local instance
-          // can tell the user how to get in without exposing it to the
-          // network when the server is bound wider. The path of the project
-          // and the process id say more about the machine than a caller
-          // needs, so they stay out of it.
-          ...(isLoopbackAddress(request.socket.remoteAddress) ? { token: this.token } : {}),
-        }),
-      )
+      response.end(JSON.stringify({ app: "punani-powerd", version }))
       return
     }
 
@@ -1079,11 +1074,6 @@ export class WebServer {
    * Returns null when allowed, or the status code to refuse with.
    */
   private denied(request: http.IncomingMessage, url: URL): number | null {
-    // The address the client used has to be one of ours. A rebound name
-    // points at this server from a page on the internet, and that page
-    // passes every other check.
-    if (!this.isOwnHost(request.headers.host ?? "")) return 403
-
     const header = request.headers["x-punani-token"]
     const cookie = parseCookie(request.headers.cookie ?? "")["punani"]
     // The reload channel and the page itself carry their own key. The
