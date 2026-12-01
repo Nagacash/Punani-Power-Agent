@@ -123,6 +123,8 @@ test("the same request after a refusal ends the turn instead of looping", async 
   )
   assert.equal(result.stoppedReason, "declined")
   // The tool ran once, not once per step.
+  // The repeated call still gets a result, which says it did not run.
   const toolMessages = result.messages.filter((message) => message.role === "tool")
-  assert.equal(toolMessages.length, 1)
+  assert.equal(toolMessages.length, 2)
+  assert.match(String(toolMessages[1]!.content), /not run/)
 })

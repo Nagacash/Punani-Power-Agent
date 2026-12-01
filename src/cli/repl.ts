@@ -1315,6 +1315,7 @@ async function handleCommand(
           "write-destructive",
           "edit-destructive",
           "bash-destructive",
+          "bash-unverified",
         ]) {
           const rules = permissions.effectiveRules(action)
           process.stdout.write(
@@ -1322,7 +1323,7 @@ async function handleCommand(
           )
         }
         infoLine("change with: /permissions <action> <pattern> <allow|ask|deny>")
-        infoLine("the ordinary actions go through; the destructive ones ask")
+        infoLine("reading and editing go through; destructive actions and unverified commands ask")
         return "handled"
       }
       const [action, pattern, effect] = argument.split(/\s+/)

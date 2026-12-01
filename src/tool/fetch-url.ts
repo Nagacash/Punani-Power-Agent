@@ -1,4 +1,5 @@
 import { ToolError } from "./fsutil.js"
+import { fetchPublic } from "./public-fetch.js"
 import { type Tool, type ToolContext, type ToolResult } from "./types.js"
 
 const MAX_BYTES = 512 * 1024
@@ -10,6 +11,7 @@ export const fetchUrlTool: Tool = {
   description:
     "Fetch a public http or https URL and return the response body as text. " +
     "Use this to read a landing page, docs or API docs when the content is not in the project. " +
+    "It does not reach this machine or private networks. " +
     "For heavy scraping or anti-bot sites, load the scrapling-official skill instead.",
   permissionAction: "fetch",
   parameters: {
@@ -52,25 +54,17 @@ export const fetchUrlTool: Tool = {
     context.signal?.addEventListener("abort", onAbort, { once: true })
 
     try {
-      const response = await fetch(parsed.toString(), {
-        signal: controller.signal,
-        headers: { "user-agent": "PunaniPowerd/1.0 (+https://punani.agency)" },
-        redirect: "follow",
-      })
-      const buffer = Buffer.from(await response.arrayBuffer())
-      const truncated = buffer.length > MAX_BYTES
-      const body = (truncated ? buffer.subarray(0, MAX_BYTES) : buffer).toString("utf8")
-      const type = response.headers.get("content-type") ?? "unknown"
+      const response = await fetchPublic(parsed, controller.signal, MAX_BYTES)
       const lines = [
         `HTTP ${response.status} ${response.statusText}`,
-        `content-type: ${type}`,
-        truncated ? `(body truncated to ${MAX_BYTES} bytes)` : "",
+        `content-type: ${response.type}`,
+        response.truncated ? `(body truncated to ${MAX_BYTES} bytes)` : "",
         "",
-        body,
+        response.body.toString("utf8"),
       ].filter(Boolean)
       return {
         output: lines.join("\n"),
-        isError: !response.ok,
+        isError: response.status < 200 || response.status >= 300,
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

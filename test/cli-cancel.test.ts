@@ -146,6 +146,9 @@ test("Ctrl+C ends the running command and the turn finishes", async () => {
   })
   config.setApiKey("mock", "mock-secret-value-123456")
   config.setDefaultModel("mock/mock-bash")
+  // This test is about stopping a command, so the command must not stop at the
+  // permission prompt first.
+  config.setPermissions({ ...config.permissions(), "bash-unverified": [{ pattern: "*", effect: "allow" }] })
 
   // Node runs the CLI itself. A wrapper such as npx would sit between the
   // test and the app, and the signal would stop at the wrapper.

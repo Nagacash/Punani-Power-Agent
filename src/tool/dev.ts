@@ -149,7 +149,8 @@ export const devTool: Tool = {
     }
 
     const outcome = await context.requestPermission({
-      action: isDestructiveCommand(command) ? "bash-destructive" : "bash",
+      // It starts a program that keeps running, so it is never taken as read-only.
+      action: isDestructiveCommand(command) ? "bash-destructive" : "bash-unverified",
       resource: command,
       summary: `Run in the background: ${command}`,
       detail:
