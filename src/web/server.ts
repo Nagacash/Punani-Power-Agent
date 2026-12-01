@@ -195,6 +195,8 @@ export class WebServer {
   private projectRoot: string
   /** The port in use. Changeable before the server starts. */
   private boundPort: number
+  /** Not a secret: it only tells this running instance apart from others. */
+  private readonly instanceId = crypto.randomUUID()
   /** Where the folder browser is allowed to look. */
   private readonly browseRoot: string
   /** Extra roots, such as mounted external drives. */
@@ -323,6 +325,7 @@ export class WebServer {
       label: this.taskLabel,
       started: Date.now(),
       token: this.token,
+      instanceId: this.instanceId,
     })
 
     // Picking the default model means querying every provider's catalog. Do it
@@ -446,7 +449,7 @@ export class WebServer {
     // project path or process id: any local process can ask.
     if (url.pathname === "/identify") {
       response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-      response.end(JSON.stringify({ app: "punani-powerd", version }))
+      response.end(JSON.stringify({ app: "punani-powerd", version, instanceId: this.instanceId }))
       return
     }
 

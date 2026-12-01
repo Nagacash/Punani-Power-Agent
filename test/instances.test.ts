@@ -7,72 +7,76 @@ import { paths } from "../src/core/paths.js"
 import {
   listWebInstances,
   nextTaskLabel,
-  pruneWebInstances,
   registerWebInstance,
   storedInstance,
   unregisterWebInstance,
 } from "../src/web/instances.js"
 
-test("web instance registry tracks task windows", () => {
-  const registry = path.join(paths.dataDir, "web-instances.json")
-  const backup = fs.existsSync(registry) ? fs.readFileSync(registry, "utf8") : null
-  try {
-    fs.mkdirSync(paths.dataDir, { recursive: true })
-    fs.writeFileSync(registry, "[]")
-    const project = path.join(os.tmpdir(), "punani-task-test")
-    registerWebInstance({
-      host: "127.0.0.1",
-      port: 4096,
-      projectRoot: project,
-      pid: process.pid,
-      label: "Task 1",
-      started: Date.now(),
-    })
-    assert.equal(listWebInstances(project).length, 1)
-    assert.equal(nextTaskLabel(project), "Task 2")
-    unregisterWebInstance("127.0.0.1", 4096)
-    assert.equal(listWebInstances(project).length, 0)
-    pruneWebInstances()
-  } finally {
-    if (backup === null) fs.rmSync(registry, { force: true })
-    else fs.writeFileSync(registry, backup)
-  }
-})
-
-const record = (host: string, port: number, token: string) => ({
+const record = (host: string, port: number, token: string, instanceId = `id-${token}`) => ({
   host,
   port,
-  projectRoot: os.tmpdir(),
+  projectRoot: path.join(os.tmpdir(), `punani-task-test-${port}`),
   pid: process.pid,
   label: "Task 1",
   started: Date.now(),
   token,
+  instanceId,
 })
 
-test("sign-in details survive a lost update of the shared list", () => {
-  const registry = path.join(paths.dataDir, "web-instances.json")
-  const backup = fs.existsSync(registry) ? fs.readFileSync(registry, "utf8") : null
+test("web instance registry tracks task windows", () => {
+  const entry = record("127.0.0.1", 59000, "secret")
   try {
-    registerWebInstance(record("127.0.0.1", 59001, "mine"))
-    // What a second process writing from a stale read leaves behind.
-    fs.writeFileSync(registry, "[]")
-    assert.equal(storedInstance(59001, "127.0.0.1")?.token, "mine")
-    assert.ok(!fs.readFileSync(registry, "utf8").includes("mine"), "no token in the shared list")
+    registerWebInstance(entry)
+    assert.equal(listWebInstances(entry.projectRoot).length, 1)
+    assert.equal(nextTaskLabel(entry.projectRoot), "Task 2")
+    assert.ok(!/secret/.test(JSON.stringify(listWebInstances())), "the list is sent to the browser")
+  } finally {
+    unregisterWebInstance("127.0.0.1", 59000)
+  }
+  assert.equal(listWebInstances(entry.projectRoot).length, 0)
+  assert.equal(storedInstance(59000, "id-secret"), undefined)
+})
+
+test("one registration cannot overwrite another", () => {
+  const dir = path.join(paths.dataDir, "web-instances")
+  try {
+    registerWebInstance(record("127.0.0.1", 59001, "first"))
+    const [file] = fs.readdirSync(dir).filter((name) => name.includes("-59001-"))
+    const before = fs.statSync(path.join(dir, file)).ino
+    registerWebInstance(record("127.0.0.1", 59002, "second"))
+    // No shared file is rewritten, so there is no stale copy to write back.
+    assert.equal(fs.statSync(path.join(dir, file)).ino, before)
+    assert.equal(storedInstance(59001, "id-first")?.token, "first")
   } finally {
     unregisterWebInstance("127.0.0.1", 59001)
-    if (backup !== null) fs.writeFileSync(registry, backup)
+    unregisterWebInstance("127.0.0.1", 59002)
   }
-  assert.equal(storedInstance(59001, "127.0.0.1"), undefined, "stopping removes the sign-in file")
 })
 
-test("sign-in details are matched to the address, not only the port", () => {
+test("the token belongs to the instance that answered, not just the port", () => {
   try {
-    registerWebInstance(record("192.168.1.20", 59002, "lan"))
-    assert.equal(storedInstance(59002, "127.0.0.1"), undefined)
-    registerWebInstance(record("localhost", 59002, "local"))
-    assert.equal(storedInstance(59002, "127.0.0.1")?.token, "local")
+    registerWebInstance(record("::1", 59003, "six"))
+    registerWebInstance(record("0.0.0.0", 59003, "four"))
+    assert.equal(storedInstance(59003, "id-four")?.token, "four")
+    assert.equal(storedInstance(59003, "id-six")?.token, "six")
+    assert.equal(storedInstance(59003, "id-unknown"), undefined)
+    assert.equal(storedInstance(59004, "id-four"), undefined)
   } finally {
-    unregisterWebInstance("192.168.1.20", 59002)
-    unregisterWebInstance("localhost", 59002)
+    unregisterWebInstance("::1", 59003)
+    unregisterWebInstance("0.0.0.0", 59003)
+  }
+})
+
+test("an entry left in the old shared file is never passed on", () => {
+  const legacy = path.join(paths.dataDir, "web-instances.json")
+  const existed = fs.existsSync(legacy)
+  const backup = existed ? fs.readFileSync(legacy, "utf8") : null
+  try {
+    fs.mkdirSync(paths.dataDir, { recursive: true })
+    fs.writeFileSync(legacy, JSON.stringify([record("127.0.0.1", 59005, "legacy-token")]))
+    assert.ok(!JSON.stringify(listWebInstances()).includes("legacy-token"))
+  } finally {
+    if (backup === null) fs.rmSync(legacy, { force: true })
+    else fs.writeFileSync(legacy, backup)
   }
 })

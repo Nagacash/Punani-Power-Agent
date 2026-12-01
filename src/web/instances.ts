@@ -12,72 +12,72 @@ export interface WebInstanceRecord {
   started: number
 }
 
-/** What storedInstance returns. Kept out of the shared list, which the browser gets. */
-type SignInRecord = WebInstanceRecord & { token: string }
+/** What is on disk. The token and id stay out of the list the browser gets. */
+type StoredRecord = WebInstanceRecord & { token?: string; instanceId?: string }
 
-function registryFile(): string {
-  return path.join(paths.dataDir, "web-instances.json")
+/**
+ * One file per running instance, named for its address and process. Each is
+ * written only by its owner, so there is no shared list for two instances to
+ * overwrite each other in. (Older versions kept one in web-instances.json,
+ * which is no longer read.)
+ */
+function instanceDir(): string {
+  return path.join(paths.dataDir, "web-instances")
 }
 
-function readAll(): WebInstanceRecord[] {
+function instanceFile(host: string, port: number, pid: number): string {
+  return path.join(instanceDir(), `${encodeURIComponent(host)}-${port}-${pid}.json`)
+}
+
+/** The instances still running. Removes the files of those that are not. */
+function readRunning(): StoredRecord[] {
+  let names: string[]
   try {
-    const raw = JSON.parse(fs.readFileSync(registryFile(), "utf8"))
-    return Array.isArray(raw) ? raw : []
+    names = fs.readdirSync(instanceDir()).filter((name) => name.endsWith(".json") && !name.startsWith("._"))
   } catch {
     return []
   }
-}
-
-function writeAll(records: WebInstanceRecord[]): void {
-  fs.mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 })
-  fs.writeFileSync(registryFile(), JSON.stringify(records, null, 2), { mode: 0o600 })
-}
-
-/** Drop entries whose process is gone or port no longer answers. */
-export function pruneWebInstances(): WebInstanceRecord[] {
-  const kept: WebInstanceRecord[] = []
-  for (const entry of readAll()) {
+  const running: StoredRecord[] = []
+  for (const name of names) {
+    const file = path.join(instanceDir(), name)
+    let record: StoredRecord
     try {
-      process.kill(entry.pid, 0)
-      kept.push(entry)
+      record = JSON.parse(fs.readFileSync(file, "utf8"))
     } catch {
-      /* process exited */
+      continue
+    }
+    try {
+      process.kill(record.pid, 0)
+      running.push(record)
+    } catch {
+      fs.rmSync(file, { force: true })
     }
   }
-  if (kept.length !== readAll().length) writeAll(kept)
-  return kept
+  return running.sort((a, b) => a.started - b.started)
 }
 
-/**
- * One file per address and port. Only the instance listening there writes it,
- * so instances cannot overwrite each other's token the way they can in the
- * shared list.
- */
-function signInFile(host: string, port: number): string {
-  return path.join(paths.dataDir, "web-signin", `${encodeURIComponent(host)}-${port}.json`)
+function withoutSecrets({ token, instanceId, ...record }: StoredRecord): WebInstanceRecord {
+  return record
 }
 
-function writeSignIn(record: SignInRecord): void {
-  const file = signInFile(record.host, record.port)
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+export function pruneWebInstances(): WebInstanceRecord[] {
+  return readRunning().map(withoutSecrets)
+}
+
+export function registerWebInstance(entry: StoredRecord): void {
+  const file = instanceFile(entry.host, entry.port, entry.pid)
+  fs.mkdirSync(instanceDir(), { recursive: true, mode: 0o700 })
   // A new file renamed into place: the token is never inside a file that
   // might already be readable by others.
-  const temporary = `${file}.${process.pid}.tmp`
+  const temporary = `${file}.tmp`
   fs.rmSync(temporary, { force: true })
-  fs.writeFileSync(temporary, JSON.stringify(record), { mode: 0o600, flag: "wx" })
+  fs.writeFileSync(temporary, JSON.stringify(entry), { mode: 0o600, flag: "wx" })
   fs.renameSync(temporary, file)
 }
 
-export function registerWebInstance({ token, ...entry }: WebInstanceRecord & { token?: string }): void {
-  if (token) writeSignIn({ ...entry, token })
-  const all = pruneWebInstances().filter((e) => !(e.host === entry.host && e.port === entry.port))
-  all.push(entry)
-  writeAll(all)
-}
-
+/** Remove this process's entry for an address. */
 export function unregisterWebInstance(host: string, port: number): void {
-  fs.rmSync(signInFile(host, port), { force: true })
-  writeAll(pruneWebInstances().filter((e) => !(e.host === host && e.port === port)))
+  fs.rmSync(instanceFile(host, port, process.pid), { force: true })
 }
 
 export function listWebInstances(projectRoot?: string): WebInstanceRecord[] {
@@ -87,25 +87,13 @@ export function listWebInstances(projectRoot?: string): WebInstanceRecord[] {
   return all.filter((e) => path.resolve(e.projectRoot) === norm)
 }
 
-/** Spellings and wildcard binds that answer at the same loopback address. */
-const LOOPBACK_BINDS = ["127.0.0.1", "localhost", "::1", "0.0.0.0", "::"]
-
 /**
- * The running instance at an address, token included, for this user's own CLI.
- * Reading it takes access to an owner-only file, not just to the port.
+ * The instance that answered /identify, token included, for this user's own
+ * CLI. The id says which listener answered; reading the token takes access to
+ * an owner-only file, not just to the port.
  */
-export function storedInstance(port: number, host: string): SignInRecord | undefined {
-  const hosts = LOOPBACK_BINDS.includes(host) ? [host, ...LOOPBACK_BINDS.filter((h) => h !== host)] : [host]
-  for (const candidate of hosts) {
-    try {
-      const record = JSON.parse(fs.readFileSync(signInFile(candidate, port), "utf8")) as SignInRecord
-      process.kill(record.pid, 0)
-      return record
-    } catch {
-      /* no file for this spelling, or its process has exited */
-    }
-  }
-  return undefined
+export function storedInstance(port: number, instanceId: string): StoredRecord | undefined {
+  return readRunning().find((e) => e.port === port && e.instanceId === instanceId)
 }
 
 export function nextTaskLabel(projectRoot: string): string {
