@@ -454,13 +454,21 @@ async function main(): Promise<number> {
         if (existing) {
           // It is one of ours. Say so plainly, and hand over the sign-in
           // token so the user is not left guessing which one is live.
-          const token = existing.token
-          const url = `http://${error.host}:${error.port}`
+          // The port only says who is there. The token comes from the
+          // owner-only sign-in file, so only this user's CLI can show it.
+          const { storedInstance } = await import("./web/instances.js")
+          const running = existing.instanceId
+            ? storedInstance(error.port, existing.instanceId)
+            : undefined
+          const token = running?.token
+          // The address that answered, so the link and the token agree.
+          const url = `http://127.0.0.1:${error.port}`
           process.stdout.write(
             `\n${style.bold("Punani powerd")} ${style.gray("· already running")}\n\n` +
               `  ${style.gray("url")}      ${style.cyan(url)}\n` +
-              `  ${style.gray("project")}  ${existing.project}\n` +
-              `  ${style.gray("pid")}      ${existing.pid}\n` +
+              (running
+                ? `  ${style.gray("project")}  ${running.projectRoot}\n  ${style.gray("pid")}      ${running.pid}\n`
+                : "") +
               (token
                 ? `  ${style.gray("token")}    ${style.bold(style.gold(token))}\n`
                 : "") +

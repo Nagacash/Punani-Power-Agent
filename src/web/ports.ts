@@ -11,10 +11,8 @@ import net from "node:net"
 export interface Identified {
   app: string
   version: string
-  pid: number
-  project: string
-  /** Only present when the running instance is on this machine. */
-  token?: string
+  /** Absent from versions that did not record one. */
+  instanceId?: string
 }
 
 /** Ask whoever is on a port whether they are a Punani instance. */

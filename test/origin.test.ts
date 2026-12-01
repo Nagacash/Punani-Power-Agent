@@ -6,6 +6,8 @@ import path from "node:path"
 import { test } from "node:test"
 import { ConfigStore } from "../src/config/store.ts"
 import { WebServer } from "../src/web/server.ts"
+import { paths } from "../src/core/paths.ts"
+import { listWebInstances, storedInstance } from "../src/web/instances.ts"
 
 /**
  * The Origin check has to tell "this request came from my own page" apart
@@ -175,16 +177,36 @@ test("the mirror serves the same port as the primary listener", async () => {
   }
 })
 
-test("a local caller learns the token of the running instance", async () => {
+test("/identify names the app and never hands out the token", async () => {
   const { base, stop } = await startServer()
   try {
-    const res = await rawGet(Number(new URL(base).port), "/identify", {})
+    const port = Number(new URL(base).port)
+    const res = await rawGet(port, "/identify", {})
     assert.equal(res.status, 200)
-    const body = JSON.parse(res.body)
-    assert.equal(body.app, "punani-powerd")
-    // The sign-in token, so a second local instance can tell the user how to
-    // get in instead of only saying that one is already running.
-    assert.equal(body.token, TOKEN)
+    assert.equal(JSON.parse(res.body).app, "punani-powerd")
+    assert.ok(!res.body.includes(TOKEN), "the token must not leave through an unauthenticated route")
+
+    // A second local instance gets it from the owner-only registry instead.
+    assert.equal(storedInstance(port, JSON.parse(res.body).instanceId)?.token, TOKEN)
+    assert.ok(!JSON.stringify(listWebInstances()).includes(TOKEN), "the list is sent to the browser")
+    if (process.platform !== "win32") {
+      const file = path.join(paths.dataDir, "web-instances", `127.0.0.1-${port}-${process.pid}.json`)
+      const mode = fs.statSync(file).mode & 0o777
+      assert.equal(mode, 0o600)
+    }
+  } finally {
+    await stop()
+  }
+})
+
+test("a foreign Host is refused on the routes that need no token", async () => {
+  const { base, stop } = await startServer()
+  try {
+    const port = Number(new URL(base).port)
+    for (const route of ["/identify", "/session", `/?t=${TOKEN}`]) {
+      const res = await rawGet(port, route, { host: `evil.example:${port}` })
+      assert.equal(res.status, 403, route)
+    }
   } finally {
     await stop()
   }
