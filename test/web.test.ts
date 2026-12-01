@@ -388,7 +388,9 @@ test("the preview serves the project and injects live reload", async () => {
     // read a cross-origin response: an EventSource there is refused, and it
     // retries for ever. A script tag is executed rather than read, so it
     // works from a sandboxed page.
-    assert.match(html, /<script src="\/preview\/live\?k=[a-f0-9]+" async><\/script>/)
+    // It is added once the page has loaded, so it does not hold back "load".
+    assert.match(html, /addEventListener\("load".*s\.src="\/preview\/live\?k=[a-f0-9]+"/)
+    assert.doesNotMatch(html, /<script src="\/preview\/live/)
     assert.doesNotMatch(html, /EventSource/)
 
     // Only the index carries it. The reload navigates to the page's own
