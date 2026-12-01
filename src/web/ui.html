@@ -1689,6 +1689,13 @@
           body: JSON.stringify({ mode, url }),
         });
         const data = await res.json();
+        if (!res.ok) {
+          const n = document.createElement("div");
+          n.className = "notice";
+          n.textContent = data.error || "The preview could not be changed.";
+          add(n);
+          return data;
+        }
         applyPreview(data);
         return data;
       }
@@ -1717,6 +1724,7 @@
         if (e.key !== "Enter") return;
         const value = e.target.value.trim();
         if (value.startsWith("http")) setPreview("url", value);
+        else if (/\.(png|jpe?g|webp|gif|svg|mp4|webm|mov|mp3|wav|m4a|ogg)$/i.test(value)) setPreview("file", value);
         else setPreview("static");
       });
 
@@ -2206,7 +2214,7 @@ field.appendChild(where);
             helper.className = "hintline";
             helper.style.marginTop = "4px";
             helper.style.fontSize = "10px";
-            helper.style.color = var(--paper-faint);
+            helper.style.color = "var(--paper-faint)";
             helper.textContent = p.id === "iteracompute"
               ? "Add your Itera API key to use eligible free models, including Qwen. Your existing free models remain unchanged."
               : "";

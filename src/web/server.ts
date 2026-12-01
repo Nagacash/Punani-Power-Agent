@@ -3,6 +3,8 @@ import { spawn } from "node:child_process"
 import os from "node:os"
 import fs from "node:fs"
 import http from "node:http"
+import net from "node:net"
+import { pipeline } from "node:stream"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { ConfigStore, MEDIA_API_KEY_IDS } from "../config/store.js"
@@ -28,7 +30,7 @@ import { messageText, type ChatMessage, type ContentPart } from "../llm/client.j
 import type { ModelInfo } from "../provider/types.js"
 import type { Tool, ToolContext } from "../tool/types.js"
 import { EventHub, PermissionQueue } from "./events.js"
-import { PreviewServer, mediaKindForFilename, mimeForFilename } from "./preview.js"
+import { PreviewServer, mediaKindForFilename, mimeForFilename, previewMayRead } from "./preview.js"
 import { devPreviewTargets } from "./dev-preview.js"
 import { listWebInstances, nextTaskLabel, registerWebInstance, unregisterWebInstance } from "./instances.js"
 import { spawnTaskWindow } from "./spawn-task.js"
@@ -510,6 +512,14 @@ export class WebServer {
       return
     }
 
+    // The app asks for the preview with its session, and is sent on to the
+    // address whose files the sandboxed page can load.
+    if (url.pathname === "/preview/" && !url.searchParams.has("k")) {
+      response.writeHead(302, { location: `/preview/~${this.preview.assetKey}/`, "cache-control": "no-store" })
+      response.end()
+      return
+    }
+
     if (url.pathname.startsWith("/preview/")) {
       this.sendPreviewFile(response, url.pathname.slice("/preview".length))
       return
@@ -584,8 +594,11 @@ export class WebServer {
 
   /** Serve a file from the project for the preview pane. */
   private sendPreviewFile(response: http.ServerResponse, requestPath: string): void {
-    const resolved = this.preview.resolve(requestPath)
-    if (!resolved) {
+    const keyed = /^\/~([a-f0-9]{32})(\/.*)$/.exec(requestPath)
+    const filePath = keyed ? keyed[2]! : requestPath
+    const resolved = this.preview.resolve(filePath)
+    // The key in the address is not a way to the project's secrets.
+    if (!resolved || (keyed && (keyed[1] !== this.preview.assetKey || this.preview.isHidden(resolved.file)))) {
       response.writeHead(404, { "content-type": "text/plain" })
       response.end("not found")
       return
@@ -594,8 +607,9 @@ export class WebServer {
       // Only the index is addressed with the key. The reload navigates to the
       // page's own path with the key, and the key opens the index, so a page
       // at another path must not carry it.
-      const isIndex = this.isPreviewIndex(requestPath)
-      const bytes = this.preview.read(resolved.file, resolved.type, isIndex)
+      const isIndex = this.isPreviewIndex(filePath)
+      const base = keyed ? `/preview/~${keyed[1]}/` : undefined
+      const bytes = this.preview.read(resolved.file, resolved.type, isIndex, base)
       response.writeHead(200, {
         "content-type": resolved.type,
         "cache-control": "no-store",
@@ -606,6 +620,9 @@ export class WebServer {
         // The reload key is in the page. Without this it rides along to
         // whatever the page loads from the internet.
         "referrer-policy": "no-referrer",
+        // Lets module scripts and fonts load. Everything else stays something
+        // the page can show but not read.
+        ...(keyed && previewMayRead(resolved.type) ? { "access-control-allow-origin": "*" } : {}),
       })
       response.end(bytes)
     } catch {
@@ -901,16 +918,19 @@ export class WebServer {
       response.end("forbidden")
       return
     }
-    let bytes: Buffer
+    let stat: fs.Stats | undefined
     try {
-      bytes = fs.readFileSync(resolved.absolute)
+      stat = fs.statSync(resolved.absolute)
     } catch {
+      stat = undefined
+    }
+    if (!stat?.isFile()) {
       response.writeHead(404, { "content-type": "text/plain; charset=utf-8" })
       response.end(this.fileNotFoundMessage(resolved.relative))
       return
     }
     const type = mimeForFilename(resolved.absolute)
-    const size = bytes.length
+    const size = stat.size
     const baseHeaders: Record<string, string | number> = {
       "content-type": type,
       "accept-ranges": "bytes",
@@ -920,38 +940,32 @@ export class WebServer {
       const safe = path.basename(resolved.relative).replace(/[^\w.-]+/g, "_")
       baseHeaders["content-disposition"] = `inline; filename="${safe}"`
     }
-    const range = request.headers.range
-    if (range) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim())
-      if (match) {
-        const from = match[1] ?? ""
-        const to = match[2] ?? ""
-        let start = from !== "" ? Number.parseInt(from, 10) : 0
-        let end = to !== "" ? Number.parseInt(to, 10) : size - 1
-        if (
-          Number.isNaN(start) ||
-          Number.isNaN(end) ||
-          start < 0 ||
-          end < start ||
-          start >= size
-        ) {
-          response.writeHead(416, { "content-range": `bytes */${size}` })
-          response.end()
-          return
-        }
-        end = Math.min(end, size - 1)
-        const chunk = bytes.subarray(start, end + 1)
-        response.writeHead(206, {
-          ...baseHeaders,
-          "content-range": `bytes ${start}-${end}/${size}`,
-          "content-length": chunk.length,
-        })
-        response.end(chunk)
+    // Read from disk as it is sent: a large clip must not hold up the server.
+    const send = (options?: { start: number; end: number }): void => {
+      pipeline(fs.createReadStream(resolved.absolute, options), response, () => {})
+    }
+    const match = /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range ?? "").trim())
+    if (match && (match[1] || match[2])) {
+      const from = match[1]!
+      const to = match[2]!
+      // "bytes=-500" asks for the last 500 bytes.
+      const start = from ? Number(from) : Math.max(0, size - Number(to))
+      const end = from && to ? Math.min(Number(to), size - 1) : size - 1
+      if (start >= size || end < start) {
+        response.writeHead(416, { "content-range": `bytes */${size}` })
+        response.end()
         return
       }
+      response.writeHead(206, {
+        ...baseHeaders,
+        "content-range": `bytes ${start}-${end}/${size}`,
+        "content-length": end - start + 1,
+      })
+      send({ start, end })
+      return
     }
     response.writeHead(200, { ...baseHeaders, "content-length": size })
-    response.end(bytes)
+    send()
   }
 
   /** HTML wrapper so images and video fit the preview pane and open cleanly in a tab. */
@@ -1077,6 +1091,16 @@ export class WebServer {
    * Returns null when allowed, or the status code to refuse with.
    */
   private denied(request: http.IncomingMessage, url: URL): number | null {
+    // The files of the preview carry their key in the path. A sandboxed page
+    // calls its origin "null", so the origin check does not apply to them.
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      this.preview.mode !== "off" &&
+      url.pathname.startsWith(`/preview/~${this.preview.assetKey}/`)
+    ) {
+      return null
+    }
+
     const header = request.headers["x-punani-token"]
     const cookie = parseCookie(request.headers.cookie ?? "")["punani"]
     // The reload channel and the page itself carry their own key. The
@@ -1177,7 +1201,7 @@ export class WebServer {
         "cache-control": "no-store",
         "content-security-policy":
           "default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; " +
-          "connect-src 'self'; img-src 'self' data:; media-src 'self'; font-src 'self'; " +
+          "connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; " +
           // The preview pane frames the project itself, and optionally a dev
           // server the user is already running.
           "frame-src 'self' http: https:",
@@ -1336,6 +1360,13 @@ export class WebServer {
         const mode = String(body.mode ?? "off")
         if (mode === "static" || mode === "url") {
           this.preview.enable(mode, body.url ? String(body.url) : undefined)
+          if (mode === "url") void this.warnIfNothingAnswers(this.preview.url)
+        } else if (mode === "file") {
+          const wanted = this.resolveProjectFile(String(body.url ?? ""))
+          if (!wanted || !mediaKindForFilename(wanted.relative) || !fs.existsSync(wanted.absolute)) {
+            return json(response, { error: "no picture, clip or sound at that path in the project" }, 400)
+          }
+          this.preview.showFile(wanted.relative)
         } else {
           this.preview.disable()
         }
@@ -1677,6 +1708,33 @@ export class WebServer {
     this.drainMessageQueue()
   }
 
+  /** A frame pointed at a stopped dev server is just blank, so say why. */
+  private async warnIfNothingAnswers(address: string): Promise<void> {
+    let target: URL
+    try {
+      target = new URL(address)
+    } catch {
+      return
+    }
+    const host = target.hostname.replace(/^\[|\]$/g, "")
+    if (!["localhost", "127.0.0.1", "::1"].includes(host)) return
+    const answered = await new Promise<boolean>((resolve) => {
+      const socket = net.connect({ host, port: Number(target.port || 80) })
+      const done = (result: boolean): void => {
+        socket.destroy()
+        resolve(result)
+      }
+      socket.setTimeout(1_000, () => done(false))
+      socket.once("connect", () => done(true))
+      socket.once("error", () => done(false))
+    })
+    if (answered) return
+    this.hub.send({
+      type: "notice",
+      text: `Nothing is answering at ${address}. Start the dev server (often "npm run dev"), or check its port.`,
+    })
+  }
+
   /**
    * Show what the turn made, in the preview pane.
    *
@@ -1687,8 +1745,11 @@ export class WebServer {
     const found = this.preview.newestMedia(started - 250)
     if (!found) return
     // The same file again is not news.
-    if (found.path === this.lastMedia) return
-    this.lastMedia = found.path
+    // A new render under the same name is news.
+    const file = path.join(this.projectRoot, found.path)
+    const stamp = `${file}:${fs.statSync(file).mtimeMs}`
+    if (stamp === this.lastMedia) return
+    this.lastMedia = stamp
     this.preview.showFile(found.path)
     this.hub.send({
       type: "notice",

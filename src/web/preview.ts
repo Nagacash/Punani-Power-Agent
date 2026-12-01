@@ -1,3 +1,4 @@
+import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { EventEmitter } from "node:events"
@@ -40,7 +41,10 @@ const MIME: Record<string, string> = {
   ".ttf": "font/ttf",
   ".mp3": "audio/mpeg",
   ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
   ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
   ".webm": "video/webm",
   ".txt": "text/plain; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
@@ -105,6 +109,19 @@ const IGNORED = new Set([
   "tmp",
 ])
 
+/**
+ * Renderers write here (Remotion uses "out"), so the media scan looks inside.
+ * Only for video and sound: a build copies pictures in with a new date.
+ */
+const OUTPUT_DIRS = new Set(["dist", "build", "out", "tmp"])
+
+/** The types a page can only load across origins with permission: scripts and fonts. */
+const CODE_TYPES = /^(text\/javascript|font\/)/
+
+export function previewMayRead(type: string): boolean {
+  return CODE_TYPES.test(type)
+}
+
 export type PreviewMode = "static" | "url" | "file" | "off"
 
 /**
@@ -116,10 +133,16 @@ export type PreviewMode = "static" | "url" | "file" | "off"
  * every second and a half for ever. A script tag is not read, it is executed,
  * so it works from a sandboxed page and the sandbox stays.
  *
- * The tag is async so the open connection never holds up the page.
+ * The tag is added after the page has loaded. Any script still waiting for its
+ * response holds back the load event, even an async one, and this one stays
+ * open until something changes.
  */
 function liveReloadScript(key: string): string {
-  return `<script src="/preview/live?k=${encodeURIComponent(key)}" async></script>`
+  const source = `/preview/live?k=${encodeURIComponent(key)}`
+  return (
+    `<script>addEventListener("load",()=>setTimeout(()=>{` +
+    `const s=document.createElement("script");s.src="${source}";document.body.appendChild(s)}))</script>`
+  )
 }
 
 export class PreviewServer extends EventEmitter {
@@ -143,6 +166,15 @@ export class PreviewServer extends EventEmitter {
    * page and lets the page open the channel. It opens nothing else.
    */
   reloadKey = ""
+  /**
+   * The key in the address of the project's files.
+   *
+   * The sandboxed page sends no cookie, so its stylesheets, scripts and
+   * pictures could not load. This key sits in their path, where relative
+   * links keep it. It reads project files that are not hidden, only while the
+   * preview is on, and it changes with the project.
+   */
+  assetKey = crypto.randomBytes(16).toString("hex")
 
   constructor(private projectRoot: string) {
     super()
@@ -156,6 +188,7 @@ export class PreviewServer extends EventEmitter {
    */
   setProject(root: string): void {
     this.projectRoot = root
+    this.assetKey = crypto.randomBytes(16).toString("hex")
     this.file = ""
     this.url = ""
     // The file and the dev server belonged to the project that was left.
@@ -207,7 +240,7 @@ export class PreviewServer extends EventEmitter {
     // The scan runs on the server's thread, so it is bounded: a project with a
     // huge media folder must not hold the app up.
     let visited = 0
-    const walk = (dir: string, depth: number): void => {
+    const walk = (dir: string, depth: number, isOutput: boolean): void => {
       if (depth > 6 || visited > MAX_MEDIA_ENTRIES) return
       let entries: fs.Dirent[]
       try {
@@ -218,15 +251,16 @@ export class PreviewServer extends EventEmitter {
       for (const entry of entries) {
         if (visited > MAX_MEDIA_ENTRIES) return
         visited++
-        if (entry.name.startsWith(".") || this.ignore.has(entry.name)) continue
+        const output = OUTPUT_DIRS.has(entry.name)
+        if (entry.name.startsWith(".") || (this.ignore.has(entry.name) && !output)) continue
         const full = path.join(dir, entry.name)
         if (entry.isDirectory()) {
-          walk(full, depth + 1)
+          walk(full, depth + 1, isOutput || output)
           continue
         }
         if (!entry.isFile()) continue
         const kind = mediaKind(entry.name)
-        if (!kind) continue
+        if (!kind || (isOutput && kind === "image")) continue
         let at = 0
         try {
           at = fs.statSync(full).mtimeMs
@@ -239,7 +273,7 @@ export class PreviewServer extends EventEmitter {
         }
       }
     }
-    walk(this.projectRoot, 0)
+    walk(this.projectRoot, 0, false)
     if (!newest) return undefined
     return { path: newest.path, kind: newest.kind }
   }
@@ -318,6 +352,12 @@ export class PreviewServer extends EventEmitter {
     return { file, type }
   }
 
+  /** True when a file, with its links followed, is hidden or inside a hidden folder. */
+  isHidden(file: string): boolean {
+    const relative = path.relative(this.realPath(this.projectRoot), this.realPath(file))
+    return relative.split(path.sep).some((part) => part.startsWith("."))
+  }
+
   /**
    * True when the real path of a file is still inside the project.
    *
@@ -359,11 +399,16 @@ export class PreviewServer extends EventEmitter {
    * its own preview from the outside, where the frame is same-origin and the
    * session works.
    */
-  read(file: string, type: string, isIndex = false): Buffer {
-    const bytes = fs.readFileSync(file)
-    if (!type.startsWith("text/html") || !isIndex) return bytes
-    const html = bytes.toString("utf8")
-    if (html.includes("/preview/live")) return bytes
+  read(file: string, type: string, isIndex = false, base?: string): Buffer {
+    let bytes = fs.readFileSync(file)
+    if (!type.startsWith("text/html")) return bytes
+    let html = bytes.toString("utf8")
+    if (base) {
+      // "/style.css" means the root of the site, which here is the preview.
+      html = html.replace(/(\s(?:src|href|poster)\s*=\s*["'])\/(?!\/|preview\/)/gi, (_all, start) => start + base)
+      bytes = Buffer.from(html, "utf8")
+    }
+    if (!isIndex || html.includes("/preview/live")) return bytes
     const marker = liveReloadScript(this.reloadKey)
     // Inject before </body> when there is one, else before </html>, else append.
     if (/<\/body>/i.test(html)) {
