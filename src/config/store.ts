@@ -81,6 +81,8 @@ export const DEFAULT_PERMISSIONS: Record<string, PermissionRule[]> = {
   "write-destructive": [{ pattern: "*", effect: "ask" }],
   "edit-destructive": [{ pattern: "*", effect: "ask" }],
   "bash-destructive": [{ pattern: "*", effect: "ask" }],
+  /** A shell command that could not be verified as read-only. */
+  "bash-unverified": [{ pattern: "*", effect: "ask" }],
 }
 
 /**

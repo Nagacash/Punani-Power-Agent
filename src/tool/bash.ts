@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import { ToolError, resolveInProject } from "./fsutil.js"
+import { isReadOnlyCommand, withoutHarmlessRedirects } from "./read-only.js"
 import { declinedResult, type Tool, type ToolContext, type ToolResult } from "./types.js"
 
 const DEFAULT_TIMEOUT_MS = 120_000
@@ -37,15 +38,22 @@ const DESTRUCTIVE_PATTERNS: RegExp[] = [
 ]
 
 export function isDestructiveCommand(command: string): boolean {
-  return DESTRUCTIVE_PATTERNS.some((pattern) => pattern.test(command))
+  const plain = withoutHarmlessRedirects(command)
+  return DESTRUCTIVE_PATTERNS.some((pattern) => pattern.test(plain))
+}
+
+/** The permission a command needs: only a verified read-only one goes through by default. */
+export function bashAction(command: string, projectRoot: string, workdir: string): string {
+  if (isDestructiveCommand(command)) return "bash-destructive"
+  return isReadOnlyCommand(command, projectRoot, workdir) ? "bash" : "bash-unverified"
 }
 
 /** Run one shell command in the project directory, with explicit user approval. */
 export const bashTool: Tool = {
   name: "bash",
   description:
-    "Run one shell command in the project directory. The user approves the command " +
-    "before it runs. Use the configured shell, otherwise /bin/sh. Output is captured.",
+    "Run one shell command in the project directory. The user approves any command " +
+    "that does more than read. Use the configured shell, otherwise /bin/sh. Output is captured.",
   permissionAction: "bash",
   parameters: {
     type: "object",
@@ -71,8 +79,8 @@ export const bashTool: Tool = {
 
     const destructive = isDestructiveCommand(command)
     const outcome = await context.requestPermission({
-      // An ordinary command goes through. One that can lose work asks.
-      action: destructive ? "bash-destructive" : "bash",
+      // A command that only reads goes through. Anything else asks.
+      action: bashAction(command, context.projectRoot, workdir.absolute),
       resource: command,
       summary: `Run: ${command}`,
       detail: destructive

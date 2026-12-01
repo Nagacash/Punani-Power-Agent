@@ -82,7 +82,12 @@ export async function resolvePermission(
   request: PermissionRequest,
   ask: PermissionAsk,
 ): Promise<PermissionOutcome> {
-  const decision = engine.decide(request.action, request.resource)
+  let decision = engine.decide(request.action, request.resource)
+  // A command the user denied stays denied, however it was classified.
+  if (request.action.startsWith("bash-")) {
+    const base = engine.decide("bash", request.resource)
+    if (base.effect === "deny") decision = base
+  }
   if (decision.effect === "allow") return { granted: true }
   if (decision.effect === "deny") {
     return {

@@ -46,6 +46,8 @@ export function permissionLabel(action: string): string {
       return "WRITE (REPLACES)"
     case "edit-destructive":
       return "EDIT (REWRITES)"
+    case "bash-unverified":
+      return "BASH"
     case "bash-destructive":
       return "BASH (DESTRUCTIVE)"
     default:
