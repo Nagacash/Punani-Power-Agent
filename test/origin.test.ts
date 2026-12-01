@@ -187,10 +187,11 @@ test("/identify names the app and never hands out the token", async () => {
     assert.ok(!res.body.includes(TOKEN), "the token must not leave through an unauthenticated route")
 
     // A second local instance gets it from the owner-only registry instead.
-    assert.equal(storedInstance(port)?.token, TOKEN)
+    assert.equal(storedInstance(port, "127.0.0.1")?.token, TOKEN)
     assert.ok(!JSON.stringify(listWebInstances()).includes(TOKEN), "the list is sent to the browser")
     if (process.platform !== "win32") {
-      const mode = fs.statSync(path.join(paths.dataDir, "web-instances.json")).mode & 0o777
+      const file = path.join(paths.dataDir, "web-signin", `127.0.0.1-${port}.json`)
+      const mode = fs.statSync(file).mode & 0o777
       assert.equal(mode, 0o600)
     }
   } finally {

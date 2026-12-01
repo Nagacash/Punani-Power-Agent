@@ -455,9 +455,9 @@ async function main(): Promise<number> {
           // It is one of ours. Say so plainly, and hand over the sign-in
           // token so the user is not left guessing which one is live.
           // The port only says who is there. The token comes from the
-          // owner-only registry, so only this user's CLI can show it.
+          // owner-only sign-in file, so only this user's CLI can show it.
           const { storedInstance } = await import("./web/instances.js")
-          const running = storedInstance(error.port)
+          const running = storedInstance(error.port, "127.0.0.1")
           const token = running?.token
           const url = `http://${error.host}:${error.port}`
           process.stdout.write(
