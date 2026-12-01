@@ -27,6 +27,8 @@
         --danger: #d4674f;
         --ok: #7fb069;
         --warn: #ccb478;
+        --r-btn: 8px;
+        --r-icon: 5px;
         --ease: cubic-bezier(0.32, 0.72, 0, 1);
         --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
         --sans: "Avenir Next", "SF Pro Display", ui-sans-serif, system-ui, sans-serif;
@@ -78,10 +80,11 @@
         margin: 18px auto 0;
         width: min(1560px, calc(100% - 40px));
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 18px;
         padding: 10px 10px 10px 18px;
-        border-radius: 999px;
+        border-radius: 14px;
         background: rgba(12, 11, 9, 0.82);
         border: 1px solid var(--hair);
         box-shadow:
@@ -103,6 +106,7 @@
         color: var(--paper);
       }
       .wordmark .by {
+        white-space: nowrap;
         margin-top: 5px;
         font: 500 9px/1 var(--mono);
         letter-spacing: 0.3em;
@@ -124,14 +128,50 @@
         60% { box-shadow: 0 0 0 7px rgba(204, 180, 120, 0); }
       }
       .status .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-      header .actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+      header .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; }
+      header .actions .pill, header .proj { height: 36px; }
+      header .actions #model { width: 240px; max-width: 100%; justify-content: space-between; }
+      #model .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+      #model .caret { color: var(--gold); }
+
+      /* Model picker */
+      #model-picker {
+        width: min(680px, calc(100% - 24px)); height: min(640px, calc(100% - 48px));
+        margin: auto; padding: 0; border: 1px solid var(--hair); border-radius: 14px;
+        background: var(--surface); color: var(--paper);
+        box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.95);
+      }
+      #model-picker::backdrop { background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(8px); }
+      .mp { display: flex; flex-direction: column; height: 100%; }
+      .mp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 12px; }
+      .mp-head h2 { margin: 0; font: 400 20px/1.2 var(--serif); }
+      #mp-search {
+        margin: 0 16px; padding: 11px 13px; font: 14px/1.2 var(--sans);
+        color: var(--paper); background: var(--void); border: 1px solid var(--hair); border-radius: var(--r-btn);
+      }
+      .mp-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--hair); }
+      .mp-note { margin-left: auto; font: 12px/1.3 var(--sans); color: var(--paper-dim); }
+      .mp-list { flex: 1; overflow-y: auto; padding: 0 8px 10px; }
+      .mp-group { position: sticky; top: 0; padding: 12px 8px 6px; background: var(--surface); font: 600 12px/1 var(--mono); color: var(--gold); }
+      .mp-row {
+        display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px 10px;
+        text-align: left; cursor: pointer; color: var(--paper); background: transparent;
+        border: 1px solid transparent; border-radius: var(--r-btn); font: 13px/1.35 var(--mono);
+      }
+      .mp-row:hover { background: var(--raised); border-color: var(--hair); }
+      .mp-row[aria-current="true"] { background: var(--raised); border-color: var(--gold); }
+      .mp-row .id { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .mp-row .meta { font-size: 12px; color: var(--paper-dim); white-space: nowrap; }
+      .mp-row .free { color: var(--ok); }
+      .mp-empty { padding: 28px 12px; text-align: center; color: var(--paper-dim); font-size: 14px; }
+      #model-picker :focus-visible, #model:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 
       /* ------------------------------------------------------------------
          Controls — pill islands, magnetic
          ------------------------------------------------------------------ */
       .pill {
         display: inline-flex; align-items: center; gap: 8px;
-        padding: 8px 14px; border-radius: 999px;
+        padding: 8px 14px; border-radius: var(--r-btn);
         background: var(--raised);
         border: 1px solid var(--hair);
         color: var(--paper);
@@ -144,7 +184,7 @@
       .pill:active:not(:disabled) { transform: scale(0.97); }
       .pill:disabled { opacity: 0.38; cursor: not-allowed; }
       .pill .orb {
-        width: 20px; height: 20px; border-radius: 50%;
+        width: 20px; height: 20px; border-radius: var(--r-icon);
         display: grid; place-items: center;
         background: rgba(204, 180, 120, 0.1);
         font-size: 10px; color: var(--gold);
@@ -158,6 +198,8 @@
       .pill.danger { color: var(--danger); border-color: rgba(212, 103, 79, 0.3); }
       .pill.danger .orb { background: rgba(212, 103, 79, 0.12); color: var(--danger); }
 
+      /* .pill sets display, which would otherwise beat the hidden attribute. */
+      .pill[hidden] { display: none; }
       select.pill {
         appearance: none;
         padding-right: 30px;
@@ -271,7 +313,7 @@
       .msg-actions { display: flex; gap: 6px; margin-top: 8px; justify-content: flex-end; }
       .msg-act {
         border: 1px solid var(--hair); background: transparent; color: var(--paper-faint);
-        font: 11px/1 var(--sans); padding: 4px 10px; border-radius: 999px; cursor: pointer;
+        font: 11px/1 var(--sans); padding: 4px 10px; border-radius: var(--r-icon); cursor: pointer;
       }
       .msg-act:hover:not(:disabled) { border-color: rgba(204, 180, 120, 0.35); color: var(--paper); }
       .msg-act:disabled { opacity: 0.35; cursor: not-allowed; }
@@ -333,7 +375,7 @@
         color: #14110a;
         font: 700 9px/1 var(--mono); letter-spacing: 0.24em; text-transform: uppercase;
       }
-      .perm .band .act { background: rgba(0, 0, 0, 0.2); border-radius: 999px; padding: 3px 9px; }
+      .perm .band .act { background: rgba(0, 0, 0, 0.2); border-radius: var(--r-icon); padding: 3px 9px; }
       .perm .body { padding: 15px 16px 16px; }
       .perm .sum { font: 14px/1.5 var(--mono); margin-bottom: 10px; word-break: break-word; }
       .perm .danger { display: flex; align-items: center; gap: 8px; color: var(--danger); font: 600 12px/1.4 var(--sans); margin-bottom: 10px; }
@@ -389,7 +431,7 @@
         border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
       .attachments img { width: 100%; height: 100%; object-fit: cover; display: block; }
       .attachments button { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px;
-        border-radius: 50%; border: 0; cursor: pointer; font-size: 11px; line-height: 1;
+        border-radius: var(--r-icon); border: 0; cursor: pointer; font-size: 11px; line-height: 1;
         background: rgba(0,0,0,.62); color: #fff; }
       .composer.dropping { outline: 2px dashed var(--gold); outline-offset: 6px; border-radius: 14px; }
       .composer textarea::placeholder { color: var(--paper-faint); }
@@ -405,7 +447,7 @@
       .empty h2 { margin: 26px 0 10px; font: 400 30px/1.25 var(--serif); letter-spacing: 0.02em; color: var(--paper); }
       .empty p { margin: 0 auto; color: var(--paper-dim); font-size: 14px; max-width: 430px; }
       .empty .tags { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 26px; }
-      .empty .tags span { font: 10px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold-dim); border: 1px solid var(--hair); border-radius: 999px; padding: 7px 13px; }
+      .empty .tags span { font: 10px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold-dim); border: 1px solid var(--hair); border-radius: var(--r-btn); padding: 7px 13px; }
 
       /* ------------------------------------------------------------------
          Folder browser
@@ -485,7 +527,7 @@
       .sheet .places { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 14px 14px; border-top: 1px solid var(--hair-soft); }
       .place {
         display: inline-flex; align-items: center; gap: 7px;
-        padding: 7px 13px; border-radius: 999px;
+        padding: 7px 13px; border-radius: var(--r-btn);
         background: rgba(204, 180, 120, 0.06);
         border: 1px solid var(--hair-soft);
         color: var(--paper-dim); font: 11px/1 var(--mono);
@@ -498,7 +540,7 @@
       /* the project pill in the header */
       .proj {
         display: inline-flex; align-items: center; gap: 9px;
-        padding: 8px 14px; border-radius: 999px;
+        padding: 8px 14px; border-radius: var(--r-btn);
         background: var(--raised); border: 1px solid var(--hair);
         color: var(--paper); font: 500 12px/1 var(--mono);
         cursor: pointer; max-width: 260px;
@@ -553,7 +595,7 @@
          ------------------------------------------------------------------ */
       .sheet .tabs { display: flex; gap: 6px; padding: 14px 18px 0; flex-wrap: wrap; }
       .tab {
-        padding: 8px 15px; border-radius: 999px;
+        padding: 8px 15px; border-radius: var(--r-btn);
         background: transparent; border: 1px solid transparent;
         color: var(--paper-faint); font: 600 10px/1 var(--mono);
         letter-spacing: 0.18em; text-transform: uppercase; cursor: pointer;
@@ -584,7 +626,7 @@
       .sheet .hintline { color: var(--paper-faint); font: 11.5px/1.6 var(--mono); margin: 4px 0 12px; }
       .sheet .list-pick { display: flex; flex-direction: column; gap: 5px; max-height: 190px; overflow-y: auto; margin-top: 10px; }
       .sheet .list-pick button {
-        text-align: left; padding: 9px 12px; border-radius: 10px;
+        text-align: left; padding: 9px 12px; border-radius: var(--r-icon);
         background: var(--raised); border: 1px solid var(--hair-soft);
         color: var(--paper-dim); font: 11.5px/1.3 var(--mono); cursor: pointer;
         transition: border-color 300ms var(--ease), color 300ms var(--ease);
@@ -602,6 +644,7 @@
       }
       @media (max-width: 640px) {
         header { width: calc(100% - 24px); margin-top: 12px; padding: 8px 8px 8px 12px; gap: 10px; }
+        header .actions { flex-basis: 100%; justify-content: flex-start; }
         .shell { width: calc(100% - 24px); margin-top: 12px; }
         .composer, .hint { width: 100%; }
         .wordmark .by { display: none; }
@@ -629,7 +672,7 @@
         <select class="pill" id="task-switch" hidden title="Jump to another task window"></select>
         <button class="pill ghost" id="dev-tab" hidden title="Show your dev site in the preview pane beside chat"><span class="orb">▣</span>Dev site</button>
         <button class="pill" id="preview-toggle" title="Show a live preview beside the chat"><span class="orb">▣</span>Preview</button>
-        <select class="pill" id="model" title="Choose the model"></select>
+        <button class="pill" id="model" title="Choose the model" aria-haspopup="dialog"><span class="nm" id="model-label">Choose model</span><span class="caret" aria-hidden="true">▾</span></button>
         <button class="pill ghost" id="stop" disabled><span class="orb">■</span>Stop</button>
       </div>
     </header>
@@ -756,6 +799,22 @@
         </div>
       </div>
     </div>
+
+    <dialog id="model-picker" aria-labelledby="mp-title">
+      <div class="mp">
+        <div class="mp-head">
+          <h2 id="mp-title">Choose a model</h2>
+          <button class="pill ghost" id="mp-close"><span class="orb">✕</span>Close</button>
+        </div>
+        <input id="mp-search" type="search" placeholder="Search models or providers…" aria-label="Search models or providers" autocomplete="off" spellcheck="false" />
+        <div class="mp-tabs">
+          <button class="tab on" data-tier="free" aria-pressed="true">Free <span id="mp-free-n"></span></button>
+          <button class="tab" data-tier="paid" aria-pressed="false">Paid <span id="mp-paid-n"></span></button>
+          <span class="mp-note" id="mp-note"></span>
+        </div>
+        <div class="mp-list" id="mp-list"></div>
+      </div>
+    </dialog>
 
     <div class="veil" id="veil">
       <div class="sheet">
@@ -1442,6 +1501,9 @@
         if (!st) return;
         const m = st.model;
         if (m) {
+          // The header names the model that is really in use.
+          currentModel = `${m.providerID}/${m.id}`;
+          $("model-label").textContent = currentModel;
           $("r-model").textContent = m.name;
           $("r-provider").textContent = m.providerID;
           $("r-ctx").textContent = fmt(m.contextWindow);
@@ -1549,23 +1611,84 @@
         if (currentTaskPort) e.target.value = String(currentTaskPort);
       };
 
+      let modelList = [];
+      let currentModel = "";
+      let modelTier = "free";
+      const modelKey = (m) => `${m.providerID}/${m.id}`;
+      const isFree = (m) => m.cost.input === 0 && m.cost.output === 0;
+
       async function loadModels() {
         try {
           const res = await apiFetch("/api/models");
           const { models } = await res.json();
-          const sel = $("model");
-          const current = sel.value;
-          sel.innerHTML = "";
-          for (const m of models) {
-            if (m.status !== "active") continue;
-            const o = document.createElement("option");
-            o.value = `${m.providerID}/${m.id}`;
-            const cost = m.cost.input === 0 && m.cost.output === 0 ? "free" : `$${m.cost.input}/M`;
-            o.textContent = `${m.providerID}/${m.id}  (${cost}${m.toolSupport ? "" : ", no tools"})`;
-            sel.appendChild(o);
-          }
-          if (current) sel.value = current;
+          modelList = models.filter((m) => m.status === "active");
+          if ($("model-picker").open) renderModels();
         } catch {}
+      }
+
+      function renderModels() {
+        const query = $("mp-search").value.trim().toLowerCase();
+        const matches = modelList.filter((m) => `${modelKey(m)} ${m.name ?? ""}`.toLowerCase().includes(query));
+        const free = matches.filter(isFree);
+        const paid = matches.filter((m) => !isFree(m));
+        $("mp-free-n").textContent = `(${free.length})`;
+        $("mp-paid-n").textContent = `(${paid.length})`;
+        $("mp-note").textContent = modelTier === "free" ? "Listed at $0" : "$ input / output per 1M tokens";
+        for (const tab of document.querySelectorAll("#model-picker [data-tier]")) {
+          const on = tab.dataset.tier === modelTier;
+          tab.classList.toggle("on", on);
+          tab.setAttribute("aria-pressed", String(on));
+        }
+
+        const groups = new Map();
+        for (const m of modelTier === "free" ? free : paid) {
+          if (!groups.has(m.providerID)) groups.set(m.providerID, []);
+          groups.get(m.providerID).push(m);
+        }
+        const el = (tag, className, text) => {
+          const node = document.createElement(tag);
+          node.className = className;
+          if (text !== undefined) node.textContent = text;
+          return node;
+        };
+        const price = (n) => `$${Number(n.toFixed(3))}`;
+        const list = $("mp-list");
+        list.replaceChildren();
+        for (const [provider, models] of groups) {
+          list.appendChild(el("div", "mp-group", `${provider} · ${models.length}`));
+          for (const m of models) {
+            const row = el("button", "mp-row");
+            row.type = "button";
+            if (modelKey(m) === currentModel) row.setAttribute("aria-current", "true");
+            row.appendChild(el("span", "id", m.id));
+            if (!m.toolSupport) row.appendChild(el("span", "meta", "no tools"));
+            row.appendChild(
+              isFree(m)
+                ? el("span", "meta free", "Free")
+                : el("span", "meta", `${price(m.cost.input)} / ${price(m.cost.output)}`),
+            );
+            row.onclick = () => void chooseModel(modelKey(m));
+            list.appendChild(row);
+          }
+        }
+        if (groups.size === 0) {
+          const other = modelTier === "free" ? paid.length : free.length;
+          list.appendChild(
+            el("div", "mp-empty", other
+              ? `No ${modelTier} models match. ${other} in the other tab.`
+              : modelList.length ? "No models match your search." : "No models loaded yet. Check your providers in Settings."),
+          );
+        }
+      }
+
+      async function chooseModel(model) {
+        await apiFetch("/api/model", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model }),
+        });
+        $("model-picker").close();
+        loadModels();
       }
 
       async function loadProviders() {
@@ -1728,13 +1851,29 @@
         else setPreview("static");
       });
 
-      $("model").onchange = async (e) => {
-        await apiFetch("/api/model", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ model: e.target.value }),
-        });
-        loadModels();
+      $("model").onclick = () => {
+        const current = modelList.find((m) => modelKey(m) === currentModel);
+        modelTier = current && !isFree(current) ? "paid" : "free";
+        $("mp-search").value = "";
+        $("model-picker").showModal();
+        renderModels();
+        $("mp-search").focus();
+      };
+      $("mp-close").onclick = () => $("model-picker").close();
+      $("mp-search").oninput = () => renderModels();
+      for (const tab of document.querySelectorAll("#model-picker [data-tier]")) {
+        tab.onclick = () => {
+          modelTier = tab.dataset.tier;
+          renderModels();
+        };
+      }
+      $("model-picker").onclick = (e) => {
+        if (e.target === $("model-picker")) $("model-picker").close();
+      };
+      // The dialog closes itself on Escape. Keep that key press from also
+      // reaching the page, where Escape stops the running task.
+      $("model-picker").onkeydown = (e) => {
+        if (e.key === "Escape") e.stopPropagation();
       };
       $("stop").onclick = () => void stopRun();
 
