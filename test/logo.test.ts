@@ -10,12 +10,9 @@ import { banner } from "../src/ui/render.ts"
  * carry it, or the app opens without a face.
  */
 
-test("the mark is a square spiral", () => {
-  assert.ok(LOGO.length > 0)
-  const widths = LOGO.map((row) => row.length)
-  const widest = Math.max(...widths)
-  assert.equal(widest, LOGO.length, "the mark should be as wide as it is tall")
-  assert.ok(LOGO.some((row) => row.includes("─") || row.includes("│")), "the spiral has strokes")
+test("the mark is drawn in braille, every row the same width", () => {
+  assert.equal(LOGO.length, 13)
+  for (const row of LOGO) assert.match(row, /^[\u2800-\u28ff]{26}$/)
 })
 
 test("the header carries the name, the place and the model", () => {
@@ -35,6 +32,7 @@ test("the header carries the name, the place and the model", () => {
   assert.match(output, /session abc/)
   assert.match(output, /\/work\/app \(main\)/)
   assert.match(output, /Mock · free/)
+  for (const row of LOGO) assert.ok(output.includes(row), "the mark should be in the header")
 })
 
 test("the mark comes back the same every time", () => {
