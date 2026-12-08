@@ -124,7 +124,7 @@ for (const [name, launch] of [
     const dir = project()
     const { cwd, args } = launch(dir)
     const { output, results } = await run(cwd, args)
-    assert.ok(output.includes(`project ${dir}`), `banner should name ${dir}\n${output}`)
+    assert.ok(output.includes(`   ${dir}`), `banner should name ${dir}\n${output}`)
     assert.equal(fs.readFileSync(path.join(dir, "out.txt"), "utf8"), "written\n")
     assert.ok(results[1]?.startsWith(`${dir}\n`), `the shell ran in ${results[1]}`)
     assert.match(results[2]!, /one\.txt/)

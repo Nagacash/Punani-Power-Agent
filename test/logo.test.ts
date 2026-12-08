@@ -18,7 +18,7 @@ test("the mark is a square spiral", () => {
   assert.ok(LOGO.some((row) => row.includes("─") || row.includes("│")), "the spiral has strokes")
 })
 
-test("the banner carries the mark and the name", () => {
+test("the header carries the name, the place and the model", () => {
   const written: string[] = []
   const write = process.stdout.write.bind(process.stdout)
   process.stdout.write = ((chunk: any) => {
@@ -26,14 +26,15 @@ test("the banner carries the mark and the name", () => {
     return true
   }) as typeof process.stdout.write
   try {
-    banner("Punani powerd by Naga Codex", "punani-powerd (main) · session abc")
+    banner("Punani powerd by Naga Codex", "abc", "/work/app (main)", "Mock · free")
   } finally {
     process.stdout.write = write
   }
   const output = written.join("")
   assert.match(output, /Punani powerd by Naga Codex/)
   assert.match(output, /session abc/)
-  assert.ok(output.includes(LOGO[0]!.trim().slice(0, 4)), "the mark should be in the banner")
+  assert.match(output, /\/work\/app \(main\)/)
+  assert.match(output, /Mock · free/)
 })
 
 test("the mark comes back the same every time", () => {

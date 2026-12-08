@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import readline from "node:readline/promises"
 import { stdin, stdout } from "node:process"
@@ -32,7 +33,7 @@ import { SessionStore, type SessionMeta } from "../session/store.js"
 import { type ChatMessage } from "../llm/client.js"
 import type { ModelInfo } from "../provider/types.js"
 import { formatCost, isFree, modelKey } from "../provider/types.js"
-import { compactConversation } from "../agent/compact.js"
+import { compactConversation, conversationTokens } from "../agent/compact.js"
 import { expandMentions } from "../agent/mentions.js"
 import { PLAN_PROMPT, planTools } from "../agent/plan.js"
 import { FileTracker } from "../tool/file-tracker.js"
@@ -47,7 +48,9 @@ import {
   modelTable,
   successLine,
   toolLine,
-  toolResultLine,
+  modelSummary,
+  restyleEcho,
+  statusLine,
   userLine,
   warnLine,
 } from "../ui/render.js"
@@ -101,6 +104,8 @@ export interface AppDeps {
     files?: FileTracker
     /** True while only the reading tools are offered. */
     plan?: boolean
+    /** What this session has cost so far, in dollars. */
+    spent?: number
   }
   /** The MCP tools, so the tool set can be rebuilt when the project moves. */
   mcpTools?: Tool[]
@@ -108,6 +113,8 @@ export interface AppDeps {
   routes?: Route[]
   /** An existing session to reopen, when the user asked to resume one. */
   resume?: { meta: SessionMeta; messages: ChatMessage[] }
+  /** What was loaded from the project, shown by /status. */
+  notes?: string[]
   /** The skill library, filled in when the app starts. */
   skills?: Skill[]
   /** The parts of the system prompt that are not written in code. */
@@ -132,19 +139,18 @@ export async function startApp(deps: AppDeps): Promise<void> {
 
   banner(
     APP_TITLE,
-    `${info.name}${info.branch ? ` (${info.branch}${info.dirty ? "*" : ""})` : ""} · session ${session.id.slice(4, 12)}`,
+    session.id.slice(4, 12),
+    `${shortPath(deps.projectRoot)}${info.branch ? style.gray(` (${info.branch}${info.dirty ? "*" : ""})`) : ""}`,
+    modelSummary(deps.state.model, deps.state.providerName),
   )
-  modelBanner(deps.state.model, deps.state.providerName)
-  infoLine(`project ${deps.projectRoot}`)
   if (isBroadRoot(deps.projectRoot)) {
     warnLine("this is your home folder or above it, so every file and shell action asks first.")
     warnLine("to work in one project: punani -C <dir>")
   }
-  infoLine(`config ${config.path}`)
   if (deps.resume) {
     infoLine(`resumed ${deps.resume.messages.length} earlier messages`)
   }
-  infoLine("Type /help for commands, /exit to quit.")
+  infoLine("/help for commands, /status for what is loaded, /exit to quit")
 
   // Ctrl+C stops the turn that is running. If the user presses it again while
   // no turn is running, the prompt takes the interrupt as its answer and the
@@ -165,6 +171,13 @@ export async function startApp(deps: AppDeps): Promise<void> {
   deps.state.tools = loadProject(deps, deps.projectRoot)
 
   while (true) {
+    const used = conversationTokens(deps.state.messages)
+    statusLine(
+      shortPath(deps.projectRoot),
+      askMode(deps, permissions),
+      Math.round((used / Math.max(1, deps.state.model.contextWindow)) * 100),
+      deps.state.spent ?? 0,
+    )
     let line: string
     try {
       line = await ask(`${style.green("›")} `)
@@ -190,9 +203,8 @@ export async function startApp(deps: AppDeps): Promise<void> {
       continue
     }
 
-    if (!deps.echoesInput) {
-      userLine(input)
-    }
+    if (deps.echoesInput) restyleEcho(input)
+    else userLine(input)
     const mentioned = expandMentions(input, deps.projectRoot, permissions, deps.state.files)
     for (const file of mentioned.attached) infoLine(`attached ${file}`)
     for (const file of mentioned.skipped) warnLine(`not attached: ${file}`)
@@ -206,6 +218,23 @@ export async function startApp(deps: AppDeps): Promise<void> {
   infoLine("bye")
 }
 
+const toolArgs = new Map<string, Record<string, unknown> | undefined>()
+
+/** A path with the home folder written as "~". */
+function shortPath(target: string): string {
+  const home = os.homedir()
+  return target === home || target.startsWith(home + path.sep) ? `~${target.slice(home.length)}` : target
+}
+
+/** What the app asks about, in a few words, for the status line. */
+function askMode(deps: AppDeps, permissions: PermissionEngine): string {
+  if (deps.state.plan) return "plan: read only"
+  if (isBroadRoot(deps.projectRoot)) return "asks: everything"
+  const usual =
+    permissions.decide("write", "*").effect === "allow" && permissions.decide("bash-destructive", "*").effect === "ask"
+  return usual ? "asks: risky only" : "asks: custom rules"
+}
+
 /**
  * Read everything that belongs to the project.
  *
@@ -215,9 +244,10 @@ export async function startApp(deps: AppDeps): Promise<void> {
  */
 function loadProject(deps: AppDeps, root: string): Tool[] {
   const { config } = deps
+  const notes: string[] = (deps.notes = [])
   const instructions = loadProjectInstructions(root)
   if (instructions.files.length > 0) {
-    infoLine(`following ${instructions.files.join(", ")}`)
+    notes.push(`following ${instructions.files.join(", ")}`)
   }
 
   // Skills: a table of contents, not a wall of descriptions.
@@ -226,20 +256,20 @@ function loadProject(deps: AppDeps, root: string): Tool[] {
   const catalog = renderGroupIndex(groups)
   deps.skills = skills
   if (groups.length > 0) {
-    infoLine(`${skills.length} skill(s) in ${groups.length} group(s) available`)
+    notes.push(`${skills.length} skill(s) in ${groups.length} group(s) available`)
   }
 
   // The always-on surface: rules, guidance and memory, kept in files.
   const alwaysOn = loadAlwaysOn(root)
   if (alwaysOn.files.length > 0) {
-    infoLine(`always on: ${alwaysOn.files.map((file) => file.name).join(", ")}`)
+    notes.push(`always on: ${alwaysOn.files.map((file) => file.name).join(", ")}`)
   }
 
   // The routing table: which skill answers which situation.
   const routes = buildRoutes(root, skills)
   deps.routes = routes
   if (routes.length > 0) {
-    infoLine(`${routes.length} route(s) in the skill table`)
+    notes.push(`${routes.length} route(s) in the skill table`)
   }
 
   // The prompt, apart from the rules that are written in code.
@@ -350,7 +380,10 @@ async function runTurn(deps: AppDeps, permissions: PermissionEngine): Promise<vo
         return decision
       }),
     notify: (message) => infoLine(message),
-    previewDiff: (file, before, after) => renderDiff(file, before, after),
+    previewDiff: (file, before, after) => {
+      stopSpinner()
+      renderDiff(file, before, after)
+    },
     setPreview: (url) => infoLine(`preview: ${url}`),
     mutate: diskMutate,
   }
@@ -409,6 +442,8 @@ async function runTurn(deps: AppDeps, permissions: PermissionEngine): Promise<vo
   // The messages of the turn, each with the usage of the call that made it.
   sessions.appendTurnMessages(session, result.added, result.steps)
 
+  deps.state.spent = (deps.state.spent ?? 0) + result.usage.cost
+
   // Why the turn ended, and what the whole turn cost.
   sessions.appendTurn(session, {
     stoppedReason: result.stoppedReason,
@@ -458,7 +493,11 @@ function endReasoning(): void {
 function writeReasoning(text: string): void {
   const lines = text.split("\n")
   for (let index = 0; index < lines.length; index++) {
-    if (index > 0) {
+    // Past the preview nothing is written, blank lines included: a model that
+    // sends many of them would otherwise leave a hole in the screen.
+    if (reasoningLines > THINKING_LINES) return
+    // One line break at most, so blank lines do not stack up.
+    if (index > 0 && !reasoningAtLineStart) {
       process.stdout.write("\n")
       reasoningAtLineStart = true
     }
@@ -486,12 +525,15 @@ function writeReasoning(text: string): void {
  * The spinner stops before anything is written, so the line it drew is
  * cleared first and the output is not written over it.
  */
-function onEvent(event: import("../agent/agent.js").AgentEvent): void {
+export function onEvent(event: import("../agent/agent.js").AgentEvent): void {
   switch (event.type) {
     case "assistant_text":
       // The reply is on screen, so the spinner has done its job.
       stopSpinner()
       if (event.partial && event.text) {
+        // A reply that opens with blank lines starts at its first word.
+        if (!assistantStreaming && !event.text.trim()) break
+        const justStarted = !assistantStreaming
         if (!assistantStreaming) {
           endReasoning()
           reply = createPlainStream()
@@ -504,7 +546,7 @@ function onEvent(event: import("../agent/agent.js").AgentEvent): void {
           process.stdout.write(`${style.blue(symbol.arrow)} `)
           assistantStreaming = true
         }
-        process.stdout.write(plainStream(event.text, reply))
+        process.stdout.write(plainStream(justStarted ? event.text.trimStart() : event.text, reply))
       } else if (event.text) {
         endReasoning()
         endAssistantStream()
@@ -539,12 +581,16 @@ function onEvent(event: import("../agent/agent.js").AgentEvent): void {
       stopSpinner()
       endReasoning()
       endAssistantStream()
-      toolLine(event.tool ?? "?", event.args)
+      toolArgs.set(event.toolCallId ?? "", event.args)
       startSpinner(`running ${event.tool ?? "tool"}`)
       break
     case "tool_end":
       stopSpinner()
-      if (event.result) toolResultLine(event.result.output, event.result.isError === true)
+      if (event.result) {
+        const args = toolArgs.get(event.toolCallId ?? "")
+        toolLine(event.tool ?? "?", args, event.result.output, event.result.isError === true)
+      }
+      toolArgs.delete(event.toolCallId ?? "")
       // A result that ends the turn does not get a spinner after it.
       if (!event.result?.stop) startSpinner("thinking")
       break
@@ -1445,6 +1491,13 @@ async function handleCommand(
       return "handled"
     }
 
+    case "status": {
+      infoLine(`project ${deps.projectRoot}`)
+      infoLine(`config ${config.path}`)
+      for (const note of deps.notes ?? []) infoLine(note)
+      return "handled"
+    }
+
     case "session": {
       const session = deps.state.session
       infoLine(`session id: ${session.id}`)
@@ -1510,6 +1563,7 @@ const COMMANDS: [string, string][] = [
     ["/permissions <action> <pattern> <effect>", "set allow | ask | deny for an action"],
     ["/history", "list previous sessions"],
     ["/session", "show the current session"],
+    ["/status", "show the project, the config file and what is loaded"],
     ["/clear", "clear the conversation"],
     ["/compact", "fold the earlier conversation into a summary"],
     ["/plan", "turn plan mode on or off: read and search only"],
