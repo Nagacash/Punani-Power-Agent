@@ -19,3 +19,14 @@ test("removed lines in a diff are styled by the class they are given", () => {
   const page = fs.readFileSync(new URL("../src/web/ui.html", import.meta.url), "utf8")
   assert.match(page, /\.diff \.row\.remove \{ background/)
 })
+
+test("the address bar tells a website from a project file", () => {
+  const page = fs.readFileSync(new URL("../src/web/ui.html", import.meta.url), "utf8")
+  const start = page.indexOf("function webAddress(value) {")
+  const source = page.slice(start, page.indexOf('$("preview-url").addEventListener', start))
+  const webAddress = new Function(`${source}; return webAddress`)() as (value: string) => string
+  assert.equal(webAddress("example.com"), "https://example.com")
+  assert.equal(webAddress("punani.agency/docs"), "https://punani.agency/docs")
+  assert.equal(webAddress("localhost:3000"), "http://localhost:3000")
+  for (const file of ["index.html", "img/emblem.png", "/preview/"]) assert.equal(webAddress(file), file)
+})
