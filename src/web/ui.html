@@ -310,6 +310,22 @@
       }
       .msg.user .bubble { background: rgba(204, 180, 120, 0.07); border-color: var(--hair); }
       .msg.user .bubble > .core { background: #100e0a; }
+      .plus { position: relative; }
+      .plus-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; min-width: 170px; padding: 6px; display: flex; flex-direction: column; background: #12100b; border: 1px solid var(--hair); border-radius: 12px; }
+      .plus-menu[hidden] { display: none; }
+      .plus-menu button, #viewer-body button { text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 8px 10px; color: var(--paper); font: 13px/1.3 var(--mono); cursor: pointer; }
+      .plus-menu button:hover, #viewer-body button:hover { background: rgba(204, 180, 120, 0.1); }
+      #viewer { width: min(900px, 94vw); height: min(80vh, 760px); padding: 0; color: var(--paper); background: #0b0a07; border: 1px solid var(--hair); border-radius: 16px; }
+      #viewer[open] { display: flex; flex-direction: column; }
+      #viewer::backdrop { background: rgba(0, 0, 0, 0.6); }
+      .viewer-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--hair-soft); }
+      .viewer-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/1.4 var(--mono); }
+      #viewer-body { flex: 1; min-height: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; }
+      #viewer-body pre { margin: 0; padding: 4px 8px; font: 12px/1.6 var(--mono); white-space: pre; }
+      #viewer-body pre .add { color: #b6d6a8; background: rgba(127, 176, 105, 0.1); }
+      #viewer-body pre .remove { color: #e0a292; background: rgba(212, 103, 79, 0.1); }
+      #viewer-body pre .meta { color: var(--gold); }
+      #viewer-body p { margin: 8px; font: 12.5px/1.6 var(--mono); color: var(--paper-faint); }
       .msg-actions { display: flex; gap: 6px; margin-top: 8px; justify-content: flex-end; }
       .msg-act {
         border: 1px solid var(--hair); background: transparent; color: var(--paper-faint);
@@ -678,6 +694,14 @@
         <select class="pill" id="task-switch" hidden title="Jump to another task window"></select>
         <button class="pill ghost" id="dev-tab" hidden title="Show your dev site in the preview pane beside chat"><span class="orb">▣</span>Dev site</button>
         <button class="pill" id="preview-toggle" title="Show a live preview beside the chat"><span class="orb">▣</span>Preview</button>
+        <div class="plus">
+          <button class="pill" id="plus" title="Browser, files and changes" aria-haspopup="menu" aria-expanded="false"><span class="orb">+</span></button>
+          <div class="plus-menu" id="plus-menu" role="menu" hidden>
+            <button type="button" role="menuitem" id="menu-browser">Browser</button>
+            <button type="button" role="menuitem" id="menu-files">Files</button>
+            <button type="button" role="menuitem" id="menu-changes">Changes</button>
+          </div>
+        </div>
         <button class="pill" id="model" title="Choose the model" aria-haspopup="dialog"><span class="nm" id="model-label">Choose model</span><span class="caret" aria-hidden="true">▾</span></button>
         <button class="pill ghost" id="stop" disabled><span class="orb">■</span>Stop</button>
       </div>
@@ -809,6 +833,15 @@
         </div>
       </div>
     </div>
+
+    <dialog id="viewer" aria-labelledby="viewer-title">
+      <div class="viewer-head">
+        <h2 id="viewer-title">Files</h2>
+        <button class="pill ghost" id="viewer-back" hidden><span class="orb">←</span>Back</button>
+        <button class="pill ghost" id="viewer-close"><span class="orb">✕</span>Close</button>
+      </div>
+      <div id="viewer-body"></div>
+    </dialog>
 
     <dialog id="model-picker" aria-labelledby="mp-title">
       <div class="mp">
@@ -1833,6 +1866,94 @@
         applyPreview(data);
         return data;
       }
+
+      /* The + menu: the browser pane, the project's files, what has changed. */
+      function showPlus(open) {
+        $("plus-menu").hidden = !open;
+        $("plus").setAttribute("aria-expanded", String(open));
+      }
+
+      function viewerShow(title, back) {
+        $("viewer-title").textContent = title;
+        $("viewer-back").hidden = back === undefined;
+        $("viewer-back").onclick = () => openFiles(back);
+        $("viewer-body").textContent = "";
+        if (!$("viewer").open) $("viewer").showModal();
+        return $("viewer-body");
+      }
+
+      function viewerAdd(tag, text) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        $("viewer-body").appendChild(el);
+        return el;
+      }
+
+      async function viewerFetch(route, body) {
+        const loading = viewerAdd("p", "Loading…");
+        const res = await apiFetch(`/api/${route}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        // Another view was opened while this one was on its way.
+        if (!loading.isConnected) return null;
+        loading.remove();
+        if (res.ok) return data;
+        viewerAdd("p", data.error || "That could not be shown.");
+        return null;
+      }
+
+      async function openFiles(at = "") {
+        const up = at ? at.split("/").slice(0, -1).join("/") : undefined;
+        viewerShow(at || "Files", up);
+        const data = await viewerFetch("files", { path: at });
+        if (!data) return;
+        if (data.text !== undefined) {
+          viewerAdd("pre", data.text);
+          return;
+        }
+        for (const entry of data.entries) {
+          const next = data.path ? `${data.path}/${entry.name}` : entry.name;
+          viewerAdd("button", entry.dir ? `${entry.name}/` : entry.name).onclick = () => openFiles(next);
+        }
+        if (!data.entries.length) viewerAdd("p", "Nothing to show. Hidden files are left out.");
+      }
+
+      async function openChanges() {
+        viewerShow("Changes");
+        const data = await viewerFetch("changes", {});
+        if (!data) return;
+        for (const name of data.untracked) viewerAdd("button", `new: ${name}`).onclick = () => openFiles(name);
+        if (data.diff) {
+          const pre = viewerAdd("pre", "");
+          for (const line of data.diff.split("\n")) {
+            const row = document.createElement("div");
+            row.textContent = line || " ";
+            if (/^(diff |@@|\+\+\+|---)/.test(line)) row.className = "meta";
+            else if (line.startsWith("+")) row.className = "add";
+            else if (line.startsWith("-")) row.className = "remove";
+            pre.appendChild(row);
+          }
+        }
+        if (!data.diff && !data.untracked.length) viewerAdd("p", "No uncommitted changes.");
+      }
+
+      $("plus").onclick = (e) => {
+        e.stopPropagation();
+        showPlus($("plus-menu").hidden);
+      };
+      document.addEventListener("click", () => showPlus(false));
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") showPlus(false);
+      });
+      $("menu-browser").onclick = () => {
+        if (previewMode === "off") $("preview-toggle").click();
+      };
+      $("menu-files").onclick = () => openFiles();
+      $("menu-changes").onclick = () => openChanges();
+      $("viewer-close").onclick = () => $("viewer").close();
 
       $("preview-toggle").onclick = async () => {
         if (previewMode === "off") {
