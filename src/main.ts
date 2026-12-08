@@ -65,7 +65,8 @@ function parseArgs(argv: string[]): CliOptions {
         break
       case "-C":
       case "--project":
-        options.project = argv[++i]
+        // Empty means "missing": falling back to the current directory would be silent.
+        options.project = argv[++i] ?? ""
         break
       case "-c":
       case "--continue":
@@ -370,6 +371,10 @@ async function main(): Promise<number> {
     return 0
   }
 
+  if (options.project === "") {
+    errorLine("-C needs a directory")
+    return 1
+  }
   const projectRoot = path.resolve(options.project ?? process.cwd())
   if (!fs.existsSync(projectRoot)) {
     errorLine(`project directory does not exist: ${projectRoot}`)
@@ -534,6 +539,10 @@ async function main(): Promise<number> {
         process.stdout.write(`\n${style.bold("Punani powerd")} ${style.gray("· browser interface")}\n\n`)
         process.stdout.write(`  ${style.gray("task")}    ${server.taskLabel}\n`)
         process.stdout.write(`  ${style.gray("project")}  ${projectRoot}\n`)
+        const { isBroadRoot } = await import("./tool/fsutil.js")
+        if (isBroadRoot(projectRoot)) {
+          warnLine("this is your home folder or above it, so every file and shell action asks first.")
+        }
         process.stdout.write(`  ${style.gray("url")}      ${style.cyan(server.url)}\n`)
         process.stdout.write(`  ${style.gray("token")}    ${style.bold(style.gold(server.token))}\n\n`)
         process.stdout.write(

@@ -6,6 +6,7 @@ import { LlmError } from "../llm/errors.js"
 import type { ModelInfo } from "../provider/types.js"
 import { estimateCost, modelKey } from "../provider/types.js"
 import { toDefinition, type Tool, type ToolContext, type ToolResult } from "../tool/types.js"
+import { isBroadRoot } from "../tool/fsutil.js"
 import { compactConversation, compactionBudget, shouldCompact } from "./compact.js"
 import { closeOpenCalls, repairHistory, withoutProviderBlocks } from "./history.js"
 import type { Skill } from "../skills/loader.js"
@@ -55,6 +56,7 @@ export function buildSystemPrompt(
     "  a second directory listing, a git log in a directory that is not a repository, a search for a file you were told about.",
     "- When the meaning of the request changes the work, ask one question. Do not go looking for context that is not there.",
     "- Make the smallest change that solves the problem. Match the surrounding code style.",
+    "- Do not create project files (package.json, tsconfig.json, config or lock files) unless the task needs them. If one is needed, say which and why before you write it.",
     "- Never leave scratch files in the project. A throwaway script belongs in the system temp directory.",
     "",
     "How the work gets done:",
@@ -259,7 +261,11 @@ function sleep(ms: number): Promise<void> {
 }
 
 export async function runAgentTurn(options: AgentOptions, history: ChatMessage[]): Promise<AgentTurnResult> {
-  const { tools, context, signal } = options
+  const { tools, signal } = options
+  // The one place every front end passes through, so none of them can forget.
+  const context: ToolContext = isBroadRoot(options.projectRoot)
+    ? { ...options.context, requestPermission: (request) => options.context.requestPermission({ ...request, confirm: true }) }
+    : options.context
   // The model and its client can change mid-turn, when a provider throttles.
   let client = options.client
   let model = options.model

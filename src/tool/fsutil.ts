@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 
 /**
@@ -132,6 +133,15 @@ export function ensureInsideProject(root: string, candidate: string): ResolvedPa
     )
   }
   return resolved
+}
+
+/**
+ * True when the "project" is the home folder or something that holds it. That
+ * is what happens when the app is started without `-C` in a new terminal.
+ */
+export function isBroadRoot(root: string): boolean {
+  const toHome = path.relative(realPath(path.resolve(root)), realPath(os.homedir()))
+  return !toHome.startsWith("..") && !path.isAbsolute(toHome)
 }
 
 export function readTextFile(absolute: string): string {

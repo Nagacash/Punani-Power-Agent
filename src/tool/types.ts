@@ -62,6 +62,8 @@ export interface ToolContext {
 export interface PermissionRequest {
   /** Permission action, e.g. "bash", "edit", "write", "read". */
   action: string
+  /** Ask even when a configured rule would allow it. */
+  confirm?: boolean
   /** The concrete resource being acted on, e.g. the command or the file path. */
   resource: string
   /** Extra context shown to the user. */
