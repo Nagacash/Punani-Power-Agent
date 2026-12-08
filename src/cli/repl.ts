@@ -382,7 +382,10 @@ async function runTurn(deps: AppDeps, permissions: PermissionEngine): Promise<vo
     notify: (message) => infoLine(message),
     previewDiff: (file, before, after) => {
       stopSpinner()
+      // Set apart from the tool lines around it.
+      stdout.write("\n")
       renderDiff(file, before, after)
+      stdout.write("\n")
     },
     setPreview: (url) => infoLine(`preview: ${url}`),
     mutate: diskMutate,
@@ -535,6 +538,8 @@ export function onEvent(event: import("../agent/agent.js").AgentEvent): void {
         if (!assistantStreaming && !event.text.trim()) break
         const justStarted = !assistantStreaming
         if (!assistantStreaming) {
+          // Thinking that ended on a line break already leaves the blank line.
+          const spaced = reasoningOpen && reasoningAtLineStart
           endReasoning()
           reply = createPlainStream()
           // Ensure clean line break before assistant reply
@@ -543,7 +548,7 @@ export function onEvent(event: import("../agent/agent.js").AgentEvent): void {
             reasoningOpen = false
             reasoningLines = 0
           }
-          process.stdout.write(`${style.blue(symbol.arrow)} `)
+          process.stdout.write(`${spaced ? "" : "\n"}${style.blue(symbol.arrow)} `)
           assistantStreaming = true
         }
         process.stdout.write(plainStream(justStarted ? event.text.trimStart() : event.text, reply))

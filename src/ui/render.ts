@@ -1,5 +1,6 @@
 import { style, symbol, truncate, visibleWidth } from "./theme.js"
 import { logoLines } from "./logo.js"
+import { LOGO } from "./logo.js"
 import type { ModelInfo } from "../provider/types.js"
 import { formatCost, isFree } from "../provider/types.js"
 
@@ -12,13 +13,21 @@ import { formatCost, isFree } from "../provider/types.js"
 
 const columns = (): number => process.stdout.columns || 80
 
-/** The opening header: name and session, where it works, and which model. */
+/** Columns the mark takes, with its margins. */
+const MARK_WIDTH = LOGO[0]!.length + 4
+
+/** Text goes beside the mark when there is room for it, otherwise under it. */
+const beside = (): boolean => columns() >= MARK_WIDTH + 40
+
+/** The opening header: the mark, with name, session, place and model. */
 export function banner(title: string, session: string, place: string, model: string): void {
-  const right = `session ${session}`
-  const gap = " ".repeat(Math.max(2, columns() - title.length - right.length - 4))
-  process.stdout.write(`\n ${style.gold("▣")} ${style.bold(style.white(title))}${gap}${style.gray(right)}\n`)
   // The path is never shortened: it is how the user checks where the app works.
-  process.stdout.write(`   ${place}\n   ${model}\n\n`)
+  const text = [style.bold(style.white(title)), style.gray(`session ${session}`), "", place, model]
+  const top = Math.floor((LOGO.length - text.length) / 2)
+  const rows = beside()
+    ? LOGO.map((row, index) => ` ${style.gold(row)}   ${text[index - top] ?? ""}`)
+    : [...LOGO.map((row) => ` ${style.gold(row)}`), "", ...text.map((line) => `   ${line}`)]
+  process.stdout.write(`\n${rows.join("\n")}\n\n`)
 }
 
 /** The model, for the header. Details are left out when the window is narrow. */
@@ -28,7 +37,7 @@ export function modelSummary(model: ModelInfo, providerName: string): string {
     : `${Math.round(model.contextWindow / 1000)}k`
   const parts = [model.name, providerName, ctx, formatCost(model.cost)]
   if (!model.toolSupport) parts.splice(2, 0, "no tool support")
-  while (parts.length > 1 && parts.join(" · ").length > columns() - 4) parts.pop()
+  while (parts.length > 1 && parts.join(" · ").length > columns() - (beside() ? MARK_WIDTH : 4)) parts.pop()
   return parts.map((part, index) => (index === 0 ? style.bold(part) : style.gray(part))).join(style.gray(" · "))
 }
 

@@ -27,7 +27,7 @@ import { PermissionEngine, resolvePermission } from "../agent/permission.js"
 import { createClient } from "../llm/factory.js"
 import { createFailover } from "../provider/failover.js"
 import { diffLines } from "../tool/diff.js"
-import { diskMutate } from "../tool/fsutil.js"
+import { diskMutate, isBroadRoot } from "../tool/fsutil.js"
 import { messageText, type ChatMessage, type ContentPart } from "../llm/client.js"
 import type { ModelInfo } from "../provider/types.js"
 import type { Tool, ToolContext } from "../tool/types.js"
@@ -1408,6 +1408,7 @@ export class WebServer {
       session: this.session,
       model: this.model,
       project: this.projectRoot,
+      broadRoot: isBroadRoot(this.projectRoot),
       projectInfo: info,
       devPreview,
       taskLabel: this.taskLabel,

@@ -355,7 +355,7 @@
       .diff .row { display: flex; gap: 12px; padding: 0 14px; white-space: pre; }
       .diff .row .n { color: #3d382c; min-width: 4ch; text-align: right; user-select: none; flex: 0 0 auto; }
       .diff .row.add { background: rgba(127, 176, 105, 0.1); color: #b6d6a8; }
-      .diff .row.del { background: rgba(212, 103, 79, 0.1); color: #e0a292; }
+      .diff .row.remove { background: rgba(212, 103, 79, 0.1); color: #e0a292; }
       .diff .row.ctx { color: var(--paper-faint); }
 
       .shot { border-top: 1px solid var(--hair-soft); padding: 12px 14px; }
@@ -571,7 +571,8 @@
         background: transparent; border: 0; padding: 4px 0;
       }
       .pane .bar .url:focus { outline: none; color: var(--paper); }
-      .pane iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #000; }
+      /* White like a browser tab: a page that sets no background expects it. */
+      .pane iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
       .pane iframe[hidden], .pane .blank[hidden], .pane .media-view[hidden] { display: none; }
       .pane .media-view {
         flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
@@ -614,6 +615,11 @@
       .row-card .grow { flex: 1; }
       .tag { font: 9.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--hair-soft); color: var(--paper-faint); }
       .tag.ok { color: var(--ok); border-color: rgba(127, 176, 105, 0.3); }
+      .broad-root {
+        margin: 0 16px 8px; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 8px;
+        color: var(--warn); font-size: 13px;
+      }
+      .broad-root[hidden] { display: none; }
       .tag.warn { color: var(--warn); border-color: rgba(204, 180, 120, 0.3); }
       .sheet .field { display: flex; gap: 8px; margin-top: 11px; flex-wrap: wrap; }
       .sheet .field input, .sheet .field select {
@@ -640,7 +646,7 @@
         .shell.preview { grid-template-columns: minmax(0, 1fr); }
         .shell.preview .pane { display: none; }
         .shell.preview.preview-mobile .pane { display: flex; }
-        .shell.preview.preview-mobile .col { display: none; }
+        .shell.preview.preview-mobile .col:not(.pane) { display: none; }
       }
       @media (max-width: 640px) {
         header { width: calc(100% - 24px); margin-top: 12px; padding: 8px 8px 8px 12px; gap: 10px; }
@@ -693,6 +699,10 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <div class="broad-root" id="broad-root" role="alert" hidden>
+          This is your home folder or above it, so every file and shell action asks first. Open one project to work in it.
         </div>
 
         <div class="composer">
@@ -1524,6 +1534,7 @@
           dir.className = "v path";
           dir.title = st.project;
         }
+        $("broad-root").hidden = !st.broadRoot;
         if (st.session) $("r-session").textContent = st.session.id;
         applyDevPreview(st.devPreview);
         applyTaskWindows(st);
