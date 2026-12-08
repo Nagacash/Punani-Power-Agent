@@ -10,33 +10,49 @@ import { formatCost, isFree } from "../provider/types.js"
  * readable when piped to a file.
  */
 
-/**
- * The opening mark.
- *
- * The name sits beside the logo, and the logo is the mark coiled: a spiral of
- * gold, because a terminal cannot show a picture and a word alone does not
- * look like anything.
- */
-export function banner(title: string, subtitle: string): void {
-  const mark = logoLines()
-  const text = [style.bold(style.white(title)), style.gray(subtitle)]
-  const top = Math.max(0, Math.floor((mark.length - text.length) / 2))
-  const margin = "  "
-  const column = mark[0]?.length ?? 17
+const columns = (): number => process.stdout.columns || 80
 
-  process.stdout.write("\n")
-  for (let row = 0; row < mark.length; row++) {
-    const line = mark[row] ?? ""
-    const beside = row === top ? text[0] : row === top + 1 ? text[1] : undefined
-    const gap = beside ? " ".repeat(Math.max(3, column + 3 - line.length)) : ""
-    process.stdout.write(`${margin}${style.gold(line)}${gap}${beside ?? ""}\n`)
-  }
-  const rule = margin + " ".repeat(column + 3) + style.gold("═".repeat(Math.max(title.length, 30)))
-  process.stdout.write(`${rule}\n\n`)
+/** The opening header: name and session, where it works, and which model. */
+export function banner(title: string, session: string, place: string, model: string): void {
+  const right = `session ${session}`
+  const gap = " ".repeat(Math.max(2, columns() - title.length - right.length - 4))
+  process.stdout.write(`\n ${style.gold("▣")} ${style.bold(style.white(title))}${gap}${style.gray(right)}\n`)
+  // The path is never shortened: it is how the user checks where the app works.
+  process.stdout.write(`   ${place}\n   ${model}\n\n`)
 }
 
+/** The model, for the header. Details are left out when the window is narrow. */
+export function modelSummary(model: ModelInfo, providerName: string): string {
+  const ctx = model.contextWindow >= 1_000_000
+    ? `${(model.contextWindow / 1_000_000).toFixed(1)}M`
+    : `${Math.round(model.contextWindow / 1000)}k`
+  const parts = [model.name, providerName, ctx, formatCost(model.cost)]
+  if (!model.toolSupport) parts.splice(2, 0, "no tool support")
+  while (parts.length > 1 && parts.join(" · ").length > columns() - 4) parts.pop()
+  return parts.map((part, index) => (index === 0 ? style.bold(part) : style.gray(part))).join(style.gray(" · "))
+}
+
+/** What the user typed, marked with a gold bar. */
 export function userLine(text: string): void {
-  process.stdout.write(`\n${style.green(symbol.chevron)} ${text}\n`)
+  const bar = style.gold("┃")
+  // Wrapped here at word breaks, so every row gets the bar.
+  const rows = new RegExp(`.{1,${Math.max(20, columns() - 4)}}(\\s|$)|\\S+?(\\s|$)`, "g")
+  const lines = text.split("\n").flatMap((line) => line.match(rows)?.filter(Boolean) ?? [""])
+  process.stdout.write(`\n${lines.map((line) => ` ${bar} ${line.trimEnd()}`).join("\n")}\n\n`)
+}
+
+/**
+ * Swap the terminal's own echo of the prompt for the marked block. Left alone
+ * when the rows cannot be counted for certain, so no other output is erased.
+ */
+export function restyleEcho(typed: string): void {
+  if (!process.stdout.isTTY || !/^[\x20-\x7e\n]*$/.test(typed)) return
+  const rows = typed
+    .split("\n")
+    .reduce((sum, line, i) => sum + Math.max(1, Math.ceil((line.length + (i ? 0 : 2)) / columns())), 0)
+  if (rows >= (process.stdout.rows || 24)) return
+  process.stdout.write(`\x1b[${rows}A\r\x1b[J`)
+  userLine(typed)
 }
 
 export function assistantLine(text: string): void {
@@ -61,36 +77,38 @@ export function successLine(text: string): void {
   process.stdout.write(`${style.green(symbol.check)} ${text}\n`)
 }
 
-/** One-line summary of a tool call. */
-export function toolLine(tool: string, args: Record<string, unknown> | undefined): void {
-  const detail = summarizeArgs(tool, args)
-  process.stdout.write(`  ${style.gold(symbol.bullet)} ${style.bold(tool)}${detail ? ` ${style.gray(detail)}` : ""}\n`)
+/** What a finished call did, in a few characters. */
+function outcome(tool: string, output: string, isError: boolean): string {
+  if (isError) return "✖ failed"
+  const lines = output.split("\n").length
+  if (tool === "write" || tool === "edit") return /\+\d+ -\d+/.exec(output)?.[0] ?? "✔"
+  if (tool === "read") return /\((\d+ lines)\)/.exec(output)?.[1] ?? "✔"
+  if (tool === "glob") return output.startsWith("No files") ? "none" : `${lines} file(s)`
+  if (tool === "grep") return output.startsWith("No matches") ? "none" : `${lines} match(es)`
+  return "✔"
 }
 
-function summarizeArgs(tool: string, args: Record<string, unknown> | undefined): string {
-  if (!args) return ""
-  const pick = (key: string): string => {
-    const value = args[key]
-    return value === undefined || value === null ? "" : String(value)
-  }
-  switch (tool) {
-    case "read":
-    case "write":
-    case "edit":
-      return style.gray(truncate(pick("path"), 70))
-    case "grep":
-      return style.gray(`/${pick("pattern")}/`)
-    case "glob":
-      return style.gray(pick("pattern"))
-    case "bash":
-      return style.gray(truncate(pick("command"), 70))
-    default:
-      return ""
-  }
+/** One finished tool call: name, target, and the result on the right. */
+export function toolLine(
+  tool: string,
+  args: Record<string, unknown> | undefined,
+  output: string,
+  isError: boolean,
+): void {
+  const result = outcome(tool, output, isError)
+  const name = tool.padEnd(6)
+  const room = Math.max(10, columns() - name.length - result.length - 8)
+  const target = String(args?.path ?? args?.command ?? args?.pattern ?? "").split("\n")[0]!
+  const detail = truncate(target, room)
+  const gap = " ".repeat(Math.max(2, room - detail.length + 2))
+  const shown = isError ? style.red(result) : style.green(result)
+  process.stdout.write(`  ${style.gold("◆")} ${style.bold(name)} ${style.gray(detail)}${gap}${shown}\n`)
+  // The line says enough for the file tools. Everything else shows its output.
+  if (isError || !["read", "write", "edit", "glob", "grep"].includes(tool)) toolResultLine(output, isError)
 }
 
-/** The result of a tool call, shown after it completes. */
-export function toolResultLine(output: string, isError: boolean): void {
+/** The first lines of what a tool returned. */
+function toolResultLine(output: string, isError: boolean): void {
   const lines = output.split("\n")
   const preview = lines.slice(0, 6).join("\n")
   const rest = lines.length > 6 ? `\n${style.gray(`… ${lines.length - 6} more lines`)}` : ""
@@ -98,17 +116,15 @@ export function toolResultLine(output: string, isError: boolean): void {
   process.stdout.write(`${isError ? style.red(body) : body}\n`)
 }
 
-/** The model banner shown before a task runs. */
+/** Shown above the prompt: where the app works and what it may do. */
+export function statusLine(place: string, asks: string, contextPercent: number, cost: number): void {
+  const rest = ` · ${asks} · ctx ${contextPercent}% · $${cost.toFixed(2)}`
+  process.stdout.write(`\n ${style.gold(place)}${style.gray(rest)}\n`)
+}
+
+/** The model line shown after a switch. */
 export function modelBanner(model: ModelInfo, providerName: string): void {
-  const tools = model.toolSupport ? style.green("tools ✔") : style.yellow("tools ✖")
-  const ctx = model.contextWindow >= 1_000_000
-    ? `${(model.contextWindow / 1_000_000).toFixed(1)}M`
-    : `${Math.round(model.contextWindow / 1000)}k`
-  process.stdout.write(
-    `${style.gray("model")} ${style.bold(style.white(model.name))} ${style.gray("·")} ` +
-      `${style.gold(providerName)} ${style.gray("·")} ${style.gray("ctx")} ${ctx} ${style.gray("·")} ` +
-      `${tools} ${style.gray("·")} ${style.gray(formatCost(model.cost))}\n`,
-  )
+  process.stdout.write(`${style.gray("model")} ${modelSummary(model, providerName)}\n`)
 }
 
 /** A table of models, used by /models. */
