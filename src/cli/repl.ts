@@ -36,7 +36,7 @@ import { compactConversation } from "../agent/compact.js"
 import { expandMentions } from "../agent/mentions.js"
 import { PLAN_PROMPT, planTools } from "../agent/plan.js"
 import { FileTracker } from "../tool/file-tracker.js"
-import { diskMutate } from "../tool/fsutil.js"
+import { diskMutate, isBroadRoot } from "../tool/fsutil.js"
 import type { Tool, ToolContext } from "../tool/types.js"
 import {
   assistantLine,
@@ -136,6 +136,10 @@ export async function startApp(deps: AppDeps): Promise<void> {
   )
   modelBanner(deps.state.model, deps.state.providerName)
   infoLine(`project ${deps.projectRoot}`)
+  if (isBroadRoot(deps.projectRoot)) {
+    warnLine("this is your home folder or above it, so every file and shell action asks first.")
+    warnLine("to work in one project: punani -C <dir>")
+  }
   infoLine(`config ${config.path}`)
   if (deps.resume) {
     infoLine(`resumed ${deps.resume.messages.length} earlier messages`)

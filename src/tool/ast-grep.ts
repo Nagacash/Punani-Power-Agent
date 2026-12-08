@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import { ToolError, loadIgnoreRules, resolveInProject } from "./fsutil.js"
+import { ToolError, loadIgnoreRules, ensureInsideProject } from "./fsutil.js"
 import { walkFiles } from "./fs-tools.js"
 import type { Tool, ToolContext, ToolResult } from "./types.js"
 
@@ -105,7 +105,7 @@ export const astGrepTool: Tool = {
       return { output: `The user declined the structural search.${outcome.message ? ` Feedback: ${outcome.message}` : ""}`, isError: true }
     }
 
-    const scope = args.path ? resolveInProject(context.projectRoot, String(args.path)) : undefined
+    const scope = args.path ? ensureInsideProject(context.projectRoot, String(args.path)) : undefined
     if (scope?.outside) {
       throw new ToolError(`path "${args.path}" is outside the project directory.`)
     }

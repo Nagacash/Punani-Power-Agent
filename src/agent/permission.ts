@@ -88,7 +88,9 @@ export async function resolvePermission(
     const base = engine.decide("bash", request.resource)
     if (base.effect === "deny") decision = base
   }
-  if (decision.effect === "allow") return { granted: true }
+  // Only an "always" the user gave in this session skips a forced question.
+  const remembered = decision.rule !== undefined && "action" in decision.rule
+  if (decision.effect === "allow" && (!request.confirm || remembered)) return { granted: true }
   if (decision.effect === "deny") {
     return {
       granted: false,
