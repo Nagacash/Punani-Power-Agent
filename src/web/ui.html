@@ -2012,8 +2012,16 @@
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") showPlus(false);
       });
-      $("menu-browser").onclick = () => {
-        if (previewMode === "off") $("preview-toggle").click();
+      // The pane, and the same page in a browser tab of its own.
+      $("menu-browser").onclick = async () => {
+        if (previewMode === "off") {
+          const url = primaryDevUrl();
+          if (url && devPreviewTargets.length > 0) await setPreview("url", url);
+          else await setPreview("static");
+        } else if (previewMode === "file") {
+          await setPreview("static");
+        }
+        $("preview-external").click();
       };
       $("menu-files").onclick = () => openFiles();
       $("menu-changes").onclick = () => openChanges();
