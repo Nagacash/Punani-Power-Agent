@@ -310,6 +310,9 @@
       }
       .msg.user .bubble { background: rgba(204, 180, 120, 0.07); border-color: var(--hair); }
       .msg.user .bubble > .core { background: #100e0a; }
+      .codeblock { margin: 10px 0; border: 1px solid var(--hair-soft); border-radius: 10px; background: #070605; overflow: hidden; }
+      .codeblock .bar { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px 5px 12px; border-bottom: 1px solid var(--hair-soft); font: 11px/1 var(--mono); color: var(--paper-faint); }
+      .codeblock pre { margin: 0; padding: 10px 12px; overflow-x: auto; font: 12px/1.6 var(--mono); white-space: pre; }
       .msg-actions { display: flex; gap: 6px; margin-top: 8px; justify-content: flex-end; }
       .msg-act {
         border: 1px solid var(--hair); background: transparent; color: var(--paper-faint);
@@ -1090,6 +1093,67 @@
       }
 
       /**
+       * Split a reply into prose and fenced code.
+       *
+       * A fence that is still open, as it is while the reply streams in, counts
+       * as code to the end.
+       */
+      function segments(text) {
+        const out = [];
+        let lines = [];
+        let fence = null;
+        const flush = (code, lang) => {
+          const body = lines.join("\n");
+          if (body.trim()) out.push({ code, lang, text: body });
+          lines = [];
+        };
+        for (const line of String(text ?? "").split("\n")) {
+          const mark = /^([ \t]*)(`{3,})([^`]*)$/.exec(line);
+          if (!fence && mark) {
+            flush(false, "");
+            fence = { indent: mark[1].length, size: mark[2].length, lang: mark[3].trim().split(/\s+/)[0] };
+          } else if (fence && mark && mark[2].length >= fence.size && !mark[3].trim()) {
+            flush(true, fence.lang);
+            fence = null;
+          } else {
+            // A fence inside a list is indented, and so is its code.
+            lines.push(fence ? line.replace(new RegExp(`^[ \\t]{0,${fence.indent}}`), "") : line);
+          }
+        }
+        flush(Boolean(fence), fence ? fence.lang : "");
+        return out;
+      }
+
+      /** Show a reply: prose as plain text, code in blocks that can be copied. */
+      function renderReply(host, text) {
+        host.textContent = "";
+        for (const part of segments(text)) {
+          if (!part.code) {
+            const prose = document.createElement("div");
+            prose.textContent = plain(part.text);
+            host.appendChild(prose);
+            continue;
+          }
+          const block = document.createElement("div");
+          block.className = "codeblock";
+          block.innerHTML = `<div class="bar"><span></span><button type="button" class="msg-act">Copy</button></div><pre><code></code></pre>`;
+          block.querySelector("span").textContent = part.lang || "code";
+          block.querySelector("code").textContent = part.text;
+          const copy = block.querySelector("button");
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(part.text);
+              copy.textContent = "Copied";
+            } catch {
+              copy.textContent = "Copy failed";
+            }
+            setTimeout(() => (copy.textContent = "Copy"), 1500);
+          };
+          host.appendChild(block);
+        }
+      }
+
+      /**
        * Turn model output into readable plain text.
        *
        * The reply is set with textContent, so any markdown the model wrote
@@ -1282,14 +1346,14 @@
           // can straddle two chunks, and cleaning them apart leaves the
           // markers showing.
           assistantRaw += text;
-          assistantStreamEl.querySelector(".core").textContent = plain(assistantRaw);
+          renderReply(assistantStreamEl.querySelector(".core"), assistantRaw);
           return;
         }
         assistantStreamEl = null;
         const el = document.createElement("div");
         el.className = "msg assistant";
         el.innerHTML = `<div class="who">punani</div><div class="bubble"><div class="core"></div></div>`;
-        el.querySelector(".core").textContent = plain(text);
+        renderReply(el.querySelector(".core"), text);
         add(el);
       }
 
