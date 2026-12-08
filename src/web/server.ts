@@ -29,6 +29,7 @@ import { createFailover } from "../provider/failover.js"
 import { diffLines } from "../tool/diff.js"
 import { diskMutate, isBroadRoot } from "../tool/fsutil.js"
 import { uncommittedChanges, viewPath } from "./project-view.js"
+import { refusesFraming } from "./frame-check.js"
 import { messageText, type ChatMessage, type ContentPart } from "../llm/client.js"
 import type { ModelInfo } from "../provider/types.js"
 import type { Tool, ToolContext } from "../tool/types.js"
@@ -1374,6 +1375,8 @@ export class WebServer {
         } catch (error) {
           return json(response, { error: (error as Error).message }, 400)
         }
+      case "frame-check":
+        return json(response, { blocked: await refusesFraming(String(body.url ?? "")) })
       case "preview": {
         const mode = String(body.mode ?? "off")
         if (mode === "static" || mode === "url") {

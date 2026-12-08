@@ -583,6 +583,12 @@
         box-shadow: inset 0 1px 0 rgba(230, 213, 164, 0.05);
         display: flex; flex-direction: column;
       }
+      .tabstrip { display: flex; gap: 4px; padding: 6px 8px 0; overflow-x: auto; flex: 0 0 auto; }
+      .tabstrip .ptab { display: flex; align-items: center; border: 1px solid var(--hair-soft); border-bottom: 0; border-radius: 9px 9px 0 0; color: var(--paper-faint); }
+      .tabstrip .ptab.on { color: var(--paper); background: rgba(204, 180, 120, 0.1); border-color: var(--hair); }
+      .tabstrip button { background: transparent; border: 0; color: inherit; font: 11.5px/1 var(--mono); padding: 7px 8px; cursor: pointer; white-space: nowrap; }
+      .tabstrip .ptab button:first-child { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+      .tabstrip > button { color: var(--paper-dim); font-size: 15px; }
       .pane .bar { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-bottom: 1px solid var(--hair-soft); flex: 0 0 auto; }
       .pane .bar .url {
         flex: 1; min-width: 0; font: 11.5px/1 var(--mono); color: var(--paper-dim);
@@ -747,6 +753,7 @@
       <div class="col pane" id="pane">
         <div class="frame">
           <div class="core">
+            <div class="tabstrip" id="preview-tabs" role="tablist"></div>
             <div class="bar">
               <input class="url" id="preview-url" value="/preview/" spellcheck="false" />
               <button class="pill ghost" id="preview-reload"><span class="orb">↻</span>Reload</button>
@@ -1880,6 +1887,100 @@
         }
       }
 
+      /*
+       * Tabs. Each keeps its own frame, so a page is still where it was left.
+       * The one on show carries the id the rest of the pane works with.
+       */
+      let previewTabs = [{ frame: $("preview-frame"), address: "", blank: false }];
+      let previewTab = previewTabs[0];
+      let lastShown = "";
+      const blankLede = $("preview-blank-lede").innerHTML;
+
+      function tabName(address) {
+        if (!address) return "New tab";
+        if (address === "/preview/") return "Project";
+        return address.startsWith("http") ? new URL(address, location.href).host : address.split("/").pop();
+      }
+
+      function drawTabs() {
+        const strip = $("preview-tabs");
+        strip.textContent = "";
+        const button = (host, text, label, onclick) => {
+          const el = document.createElement("button");
+          el.type = "button";
+          el.textContent = text;
+          el.title = label;
+          el.setAttribute("aria-label", label);
+          el.onclick = onclick;
+          host.appendChild(el);
+        };
+        for (const item of previewTabs) {
+          const el = document.createElement("div");
+          el.className = item === previewTab ? "ptab on" : "ptab";
+          button(el, tabName(item.address), item.address || "New tab", () => showTab(item));
+          if (previewTabs.length > 1) button(el, "✕", "Close tab", () => closeTab(item));
+          strip.appendChild(el);
+        }
+        button(strip, "+", "New tab", newTab);
+      }
+
+      function showMessage(html) {
+        previewTab.frame.hidden = true;
+        $("preview-media").hidden = true;
+        $("preview-blank").hidden = false;
+        $("preview-blank-lede").innerHTML = html;
+      }
+
+      function openAddress(value) {
+        if (value.startsWith("http")) return setPreview("url", value);
+        if (/\.(png|jpe?g|webp|gif|svg|mp4|webm|mov|mp3|wav|m4a|ogg)$/i.test(value)) return setPreview("file", value);
+        return setPreview("static");
+      }
+
+      function showTab(next) {
+        if (next === previewTab) return;
+        previewTab.frame.removeAttribute("id");
+        previewTab.frame.hidden = true;
+        previewTab = next;
+        next.frame.id = "preview-frame";
+        drawTabs();
+        if (next.address) return void openAddress(next.address);
+        revokePreviewMediaUrl();
+        showMessage(blankLede);
+        $("preview-url").value = "";
+        $("preview-url").focus();
+      }
+
+      function newTab() {
+        const frame = document.createElement("iframe");
+        frame.title = "preview";
+        frame.hidden = true;
+        previewTab.frame.parentElement.appendChild(frame);
+        const item = { frame, address: "", blank: true };
+        previewTabs.push(item);
+        showTab(item);
+      }
+
+      function closeTab(item) {
+        const at = previewTabs.indexOf(item);
+        if (item === previewTab) showTab(previewTabs[at + 1] || previewTabs[at - 1]);
+        previewTabs = previewTabs.filter((other) => other !== item);
+        item.frame.remove();
+        drawTabs();
+      }
+
+      /** Some sites refuse to be framed. Say so rather than show a broken page. */
+      async function explainIfBlocked(address) {
+        const res = await apiFetch("/api/frame-check", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url: address }),
+        });
+        const data = await res.json();
+        if (!data.blocked || previewTab.address !== address || previewMode !== "url") return;
+        showMessage("This site does not allow being shown inside another page. Use <b>Open in tab</b>, or ask in the chat to open it with the browser.");
+      }
+
       function applyPreview(state) {
         if (!state) return;
         previewMode = state.mode;
@@ -1897,6 +1998,14 @@
           revokePreviewMediaUrl();
           return;
         }
+        const key = [state.mode, state.url, state.file].join("|");
+        // News about the page in another tab must not fill a new one.
+        if (previewTab.blank && key === lastShown) return;
+        lastShown = key;
+        previewTab.blank = false;
+        previewTab.address = state.mode === "file" ? state.file : state.mode === "url" ? state.url : "/preview/";
+        drawTabs();
+        $("preview-blank-lede").innerHTML = blankLede;
         blank.hidden = true;
         if (state.mode === "file" && state.file) {
           frame.hidden = true;
@@ -1911,6 +2020,7 @@
         const target = state.mode === "url" ? state.url : "/preview/";
         if (frame.getAttribute("src") !== target) frame.setAttribute("src", target);
         $("preview-url").value = target;
+        if (state.mode === "url") void explainIfBlocked(target);
       }
 
       async function setPreview(mode, url) {
@@ -2015,7 +2125,7 @@
       // The browser inside Punani: the pane, with the address ready to type over.
       $("menu-browser").onclick = async () => {
         if (previewMode === "off") $("preview-toggle").onclick().then(() => $("preview-url").select());
-        else $("preview-url").select();
+        else newTab();
       };
       $("menu-files").onclick = () => openFiles();
       $("menu-changes").onclick = () => openChanges();
@@ -2052,9 +2162,8 @@
       $("preview-url").addEventListener("keydown", (e) => {
         if (e.key !== "Enter") return;
         const value = webAddress(e.target.value.trim());
-        if (value.startsWith("http")) setPreview("url", value);
-        else if (/\.(png|jpe?g|webp|gif|svg|mp4|webm|mov|mp3|wav|m4a|ogg)$/i.test(value)) setPreview("file", value);
-        else setPreview("static");
+        previewTab.blank = false;
+        openAddress(value);
       });
 
       $("model").onclick = () => {
