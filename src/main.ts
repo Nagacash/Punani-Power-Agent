@@ -18,6 +18,7 @@ interface CliOptions {
   continueLast?: boolean
   plan?: boolean
   print?: string
+  complete?: boolean
   model?: string
   provider?: string
   listModels?: boolean
@@ -81,6 +82,9 @@ function parseArgs(argv: string[]): CliOptions {
         options.print = next !== undefined && !next.startsWith("-") ? argv[++i]! : ""
         break
       }
+      case "--complete":
+        options.complete = true
+        break
       case "-r":
       case "--resume":
         options.resume = argv[++i]
@@ -175,6 +179,7 @@ Options:
   -r, --resume <id>      resume a previous session
   -c, --continue         resume the latest session of this project
       --print [prompt]   answer one prompt and exit (stdin if no prompt; add --json)
+      --complete         one reply, no tools: JSON {system, prompt, images} on stdin
       --plan             start in plan mode: read and search only
       --models           list every configured model and exit
       --free             with --models, only zero-cost models
@@ -384,6 +389,13 @@ async function main(): Promise<number> {
   const config = new ConfigStore()
   const registry = new ProviderRegistry(config)
   const sessions = new SessionStore()
+
+  if (options.complete) {
+    let input = ""
+    for await (const chunk of process.stdin) input += chunk
+    const { runComplete } = await import("./cli/complete.js")
+    return await runComplete({ input, model: options.model, config, registry })
+  }
 
   // A one-off run has nobody to prompt, and standard input may hold its text.
   let printPrompt = options.print
