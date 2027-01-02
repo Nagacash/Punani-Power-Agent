@@ -7,6 +7,7 @@ import { editTool, writeTool } from "./edit-tools.js"
 import { globTool, grepTool, readTool } from "./fs-tools.js"
 import { astGrepTool, isAstGrepAvailable } from "./ast-grep.js"
 import { fetchUrlTool } from "./fetch-url.js"
+import { todoTool } from "./todo.js"
 import type { Tool } from "./types.js"
 
 /**
@@ -32,7 +33,7 @@ export function buildTools(
   const getImage = resolve(image ?? ({ provider: "none" } satisfies ImageSettings))
   const getAudio = resolve(audio ?? ({ provider: "none" } satisfies AudioSettings))
   const getVideo = resolve(video ?? ({ provider: "none" } satisfies VideoSettings))
-  const tools: Tool[] = [readTool, writeTool, editTool, globTool, grepTool, bashTool, devTool, fetchUrlTool]
+  const tools: Tool[] = [readTool, writeTool, editTool, globTool, grepTool, bashTool, devTool, fetchUrlTool, todoTool]
   // The structural search is only offered when the binary is there, so the
   // model is never told about a tool that cannot run.
   if (isAstGrepAvailable()) tools.push(astGrepTool)
@@ -55,6 +56,7 @@ export const BUILTIN_TOOLS: Tool[] = [
   bashTool,
   devTool,
   fetchUrlTool,
+  todoTool,
 ]
 if (isAstGrepAvailable()) BUILTIN_TOOLS.push(astGrepTool)
 

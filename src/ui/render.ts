@@ -106,6 +106,7 @@ function outcome(tool: string, output: string, isError: boolean): string {
   if (isError) return "✖ failed"
   const lines = output.split("\n").length
   if (tool === "write" || tool === "edit") return /\+\d+ -\d+/.exec(output)?.[0] ?? "✔"
+  if (tool === "todo") return /^(\d+ of \d+)/.exec(output)?.[1] ?? "✔"
   if (tool === "read") return /\((\d+ lines)\)/.exec(output)?.[1] ?? "✔"
   if (tool === "glob") return output.startsWith("No files") ? "none" : `${lines} file(s)`
   if (tool === "grep") return output.startsWith("No matches") ? "none" : `${lines} match(es)`
@@ -128,14 +129,18 @@ export function toolLine(
   const shown = isError ? style.red(result) : style.green(result)
   process.stdout.write(`  ${style.gold("◆")} ${style.bold(name)} ${style.gray(detail)}${gap}${shown}\n`)
   // The line says enough for the file tools. Everything else shows its output.
-  if (isError || !["read", "write", "edit", "glob", "grep"].includes(tool)) toolResultLine(output, isError)
+  if (isError || !["read", "write", "edit", "glob", "grep"].includes(tool)) {
+    // A task list is only useful whole, and its count is already on the line.
+    if (tool === "todo" && !isError) toolResultLine(output.split("\n").slice(1).join("\n"), false, Infinity)
+    else toolResultLine(output, isError)
+  }
 }
 
 /** The first lines of what a tool returned. */
-function toolResultLine(output: string, isError: boolean): void {
+function toolResultLine(output: string, isError: boolean, most = 6): void {
   const lines = output.split("\n")
-  const preview = lines.slice(0, 6).join("\n")
-  const rest = lines.length > 6 ? `\n${style.gray(`… ${lines.length - 6} more lines`)}` : ""
+  const preview = lines.slice(0, most).join("\n")
+  const rest = lines.length > most ? `\n${style.gray(`… ${lines.length - most} more lines`)}` : ""
   const body = `${style.gray("  │")} ${preview.replace(/\n/g, `\n${style.gray("  │")} `)}${rest}`
   process.stdout.write(`${isError ? style.red(body) : body}\n`)
 }

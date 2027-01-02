@@ -1,5 +1,6 @@
 import fs from "node:fs"
 import path from "node:path"
+import readline from "node:readline"
 import {
   ToolError,
   ensureInsideProject,
@@ -20,6 +21,7 @@ const IMAGE_TYPES: Record<string, string> = {
 
 /** Largest image the read tool will hand to the model. */
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
+import { outputDir } from "./output.js"
 import { declinedOutput, declinedResult, type Tool, type ToolResult } from "./types.js"
 
 const MAX_READ_BYTES = 2 * 1024 * 1024
@@ -64,6 +66,13 @@ export const readTool: Tool = {
         .join("\n")
       return { output: `Directory ${target.relative}:\n${listing}` }
     }
+    const offset = Math.max(1, Number(args.offset ?? 1))
+    const limit = Math.max(1, Number(args.limit ?? DEFAULT_LIMIT))
+    // Saved tool output can be any size, so only the lines asked for are kept.
+    if (path.dirname(target.absolute) === outputDir()) {
+      const { lines, total } = await readLines(target.absolute, offset, limit)
+      return numbered(target.relative, lines, offset, total)
+    }
     if (stat.size > MAX_READ_BYTES) {
       throw new ToolError(
         `file is ${stat.size} bytes, larger than the ${MAX_READ_BYTES} byte read limit. Use grep to search it instead.`,
@@ -86,14 +95,26 @@ export const readTool: Tool = {
     const content = readTextFile(target.absolute)
     context.files?.noteRead(target.absolute, content)
     const allLines = content.split("\n")
-    const offset = Math.max(1, Number(args.offset ?? 1))
-    const limit = Math.max(1, Number(args.limit ?? DEFAULT_LIMIT))
-    const slice = allLines.slice(offset - 1, offset - 1 + limit)
-    const body = slice.map((line, index) => `${offset + index}\t${line}`).join("\n")
-    const truncated = offset - 1 + limit < allLines.length
-    const header = `${target.relative} (${allLines.length} lines)${truncated ? " [truncated]" : ""}`
-    return { output: `${header}\n${body}` }
+    return numbered(target.relative, allLines.slice(offset - 1, offset - 1 + limit), offset, allLines.length)
   },
+}
+
+/** The lines from `offset`, numbered, under a header that says how many the file has. */
+function numbered(name: string, slice: string[], offset: number, total: number): ToolResult {
+  const body = slice.map((line, index) => `${offset + index}\t${line}`).join("\n")
+  const truncated = offset - 1 + slice.length < total
+  return { output: `${name} (${total} lines)${truncated ? " [truncated]" : ""}\n${body}` }
+}
+
+/** Streams a file, keeping only the lines asked for. */
+async function readLines(file: string, offset: number, limit: number): Promise<{ lines: string[]; total: number }> {
+  const lines: string[] = []
+  let total = 0
+  for await (const line of readline.createInterface({ input: fs.createReadStream(file, "utf8"), crlfDelay: Infinity })) {
+    total++
+    if (total >= offset && lines.length < limit) lines.push(line)
+  }
+  return { lines, total }
 }
 
 /** List files matching a glob pattern. */

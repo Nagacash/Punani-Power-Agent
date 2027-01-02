@@ -363,7 +363,7 @@
         /* Three lines until it is opened. */
         max-height: 66px; overflow: hidden; cursor: pointer;
       }
-      .tool .out.open, .tool.err .out { max-height: 280px; overflow-y: auto; }
+      .tool .out.open, .tool.err .out, .tool.todo .out { max-height: 280px; overflow-y: auto; }
       .tool.err .out { color: #d99a89; }
 
       /* ------------------------------------------------------------------
@@ -1441,7 +1441,7 @@
 
       function toolCard(tool, args) {
         const el = document.createElement("div");
-        el.className = "tool";
+        el.className = tool === "todo" ? "tool todo" : "tool";
         const detail = args ? args.path || args.command || args.pattern || args.text || args.file || "" : "";
         el.innerHTML = `<div class="core"><div class="head"><span class="name">${esc(tool)}</span><span class="args">${esc(detail)}</span><span class="state">running</span></div></div>`;
         add(el);

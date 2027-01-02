@@ -13,6 +13,7 @@ const PLAN_TOOLS = new Set([
   "grep",
   "ast_grep",
   "fetch_url",
+  "todo",
   "skill_list",
   "skill_search",
   "skill_load",
