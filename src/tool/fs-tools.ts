@@ -20,6 +20,7 @@ const IMAGE_TYPES: Record<string, string> = {
 
 /** Largest image the read tool will hand to the model. */
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
+import { outputDir } from "./output.js"
 import { declinedOutput, declinedResult, type Tool, type ToolResult } from "./types.js"
 
 const MAX_READ_BYTES = 2 * 1024 * 1024
@@ -64,7 +65,8 @@ export const readTool: Tool = {
         .join("\n")
       return { output: `Directory ${target.relative}:\n${listing}` }
     }
-    if (stat.size > MAX_READ_BYTES) {
+    // Saved tool output is paged whatever its size: it was in memory already.
+    if (stat.size > MAX_READ_BYTES && path.dirname(target.absolute) !== outputDir()) {
       throw new ToolError(
         `file is ${stat.size} bytes, larger than the ${MAX_READ_BYTES} byte read limit. Use grep to search it instead.`,
       )

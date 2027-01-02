@@ -34,7 +34,7 @@ export const todoTool: Tool = {
     const items: any[] = Array.isArray(args.items) ? args.items : []
     if (items.length === 0) throw new ToolError("items must be a list with at least one task.")
     const rows = items.map((item) => {
-      if (!Object.hasOwn(MARKS, item?.status) || !String(item?.content ?? "").trim()) {
+      if (typeof item?.status !== "string" || !Object.hasOwn(MARKS, item.status) || !String(item?.content ?? "").trim()) {
         throw new ToolError("each item needs content and a status of pending, in_progress or completed.")
       }
       return `${MARKS[item.status]} ${String(item.content).replace(/\s+/g, " ").trim()}`

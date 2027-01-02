@@ -9,6 +9,10 @@ export const outputDir = (): string => path.join(paths.dataDir, "tool-output")
 
 const KEPT_FOR_MS = 7 * 24 * 60 * 60 * 1000
 
+/** `read` pages by lines, so a saved line longer than this is folded into several. */
+const FOLD_AT = 1_000
+const LONG_LINE = new RegExp(`[^\\n]{${FOLD_AT}}`, "gu")
+
 /**
  * Cut a tool result down to what the model can take, about a quarter of its
  * context. The start and the end stay: they hold the command's first output
@@ -23,7 +27,7 @@ export function fitOutput(output: string, tool: string, contextWindow = 32_000):
   // What `read` cut is already in a file.
   const file = tool === "read" ? undefined : save(output)
   const rest = file
-    ? `The whole output is in ${file}: read it with offset and limit.`
+    ? `The whole output is in ${file}: read it with offset and limit. Lines over ${FOLD_AT} characters are folded there.`
     : "Search, or read a smaller part to see them."
   return `${output.slice(0, half)}\n\n[${output.length - half * 2} characters left out. ${rest}]\n\n${output.slice(-half)}`
 }
@@ -35,10 +39,12 @@ function save(output: string): string | undefined {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     for (const name of fs.readdirSync(dir)) {
       const old = path.join(dir, name)
-      if (Date.now() - fs.statSync(old).mtimeMs > KEPT_FOR_MS) fs.rmSync(old, { force: true })
+      // Another run can remove a file between the listing and here.
+      const stat = fs.statSync(old, { throwIfNoEntry: false })
+      if (stat && Date.now() - stat.mtimeMs > KEPT_FOR_MS) fs.rmSync(old, { force: true })
     }
     const file = path.join(dir, `${crypto.randomUUID()}.txt`)
-    fs.writeFileSync(file, redact(output), { mode: 0o600 })
+    fs.writeFileSync(file, redact(output).replace(LONG_LINE, "$&\n"), { mode: 0o600 })
     return file
   } catch {
     return undefined

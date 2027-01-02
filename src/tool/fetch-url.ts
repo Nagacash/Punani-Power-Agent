@@ -8,7 +8,7 @@ const TIMEOUT_MS = 30_000
 /** True when the site answered with a check for robots instead of the page. */
 export function isBotCheck(status: number, body: string): boolean {
   // Google's answer to a client without JavaScript, and Cloudflare's waiting page.
-  return status === 403 || status === 429 || /\/httpservice\/retry\/enablejs|<title>Just a moment\.\.\.<\/title>/.test(body)
+  return status === 403 || status === 429 || /content=["']0;\s*url=\/httpservice\/retry\/enablejs|<title>Just a moment\.\.\.<\/title>/.test(body)
 }
 
 const BOT_CHECK =

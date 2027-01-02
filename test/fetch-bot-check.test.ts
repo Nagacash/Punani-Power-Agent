@@ -9,5 +9,6 @@ test("a bot check is told apart from a page", () => {
   assert.ok(isBotCheck(403, "Forbidden"))
   assert.ok(isBotCheck(429, "Too Many Requests"))
   assert.ok(!isBotCheck(200, "<title>Docs</title><p>Just a moment, then run it.</p>"))
+  assert.ok(!isBotCheck(200, "<p>Google sends you to <code>/httpservice/retry/enablejs</code> without JavaScript.</p>"))
   assert.ok(!isBotCheck(404, "Not found"))
 })

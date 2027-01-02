@@ -85,7 +85,37 @@ test("what is cut from a large output can be read back from a file", async () =>
   assert.ok(!cut!.includes("MIDDLE"))
   assert.match(back!, /MIDDLE/)
   assert.ok(!back!.includes("token-abcdef123456"), "secrets are not saved")
-  assert.equal(fs.statSync(savedFile(cut!)).mode & 0o777, 0o600)
+  // Windows does not keep POSIX permission bits.
+  if (process.platform !== "win32") assert.equal(fs.statSync(savedFile(cut!)).mode & 0o777, 0o600)
+  else assert.ok(fs.existsSync(savedFile(cut!)))
+})
+
+test("the middle of one very long line, over the read limit in size, can be read back", async () => {
+  const size = 3 * 1024 * 1024
+  const long: Tool = { ...noisy, run: async () => ({ output: "a".repeat(size / 2) + "NEEDLE" + "b".repeat(size / 2) }) }
+  const [, back] = await turn(
+    [long, readTool],
+    [
+      () => ({ name: "noisy", args: {} }),
+      // The needle is at character 1,572,864, in the 1,573rd fold of 1,000.
+      (seen) => ({ name: "read", args: { path: savedFile(seen[0]!), offset: 1573, limit: 1 } }),
+    ],
+  )
+  assert.match(back!, /NEEDLE/)
+})
+
+test("a file that vanishes during cleanup does not stop the save", { skip: process.platform === "win32" }, async () => {
+  const dir = path.join(paths.dataDir, "tool-output")
+  fs.mkdirSync(dir, { recursive: true })
+  // A link to nothing is listed but cannot be examined, like a file another run just removed.
+  const gone = path.join(dir, "gone.txt")
+  fs.symlinkSync(path.join(dir, "nothing"), gone)
+  try {
+    const [cut] = await turn([noisy], [() => ({ name: "noisy", args: {} })])
+    assert.ok(fs.existsSync(savedFile(cut!)))
+  } finally {
+    fs.rmSync(gone, { force: true })
+  }
 })
 
 test("saved output older than a week is removed", async () => {
@@ -123,6 +153,8 @@ test("the todo tool says what is wrong with a bad list", async () => {
   const todo = buildTools().find((tool) => tool.name === "todo")!
   const [bad] = await turn([todo], [() => ({ name: "todo", args: { items: [{ content: "x", status: "soon" }] } })])
   assert.match(bad!, /pending, in_progress or completed/)
+  const [listed] = await turn([todo], [() => ({ name: "todo", args: { items: [{ content: "x", status: ["completed"] }] } })])
+  assert.match(listed!, /pending, in_progress or completed/)
 })
 
 test("planning can keep a todo list", () => {
