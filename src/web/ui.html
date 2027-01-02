@@ -603,6 +603,12 @@
       /* White like a browser tab: a page that sets no background expects it. */
       .pane iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
       .pane iframe[hidden], .pane .blank[hidden], .pane .media-view[hidden] { display: none; }
+      /* The agent's browser tab takes the whole pane while it is open. */
+      #browser-view { display: none; }
+      .shell.browsing .pane .core > * { display: none; }
+      .shell.browsing .pane .core > #browser-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+      #browser-view img { width: 100%; min-height: 0; object-fit: contain; object-position: top; }
+      #browser-view p { margin: 0; padding: 10px 12px; color: var(--paper-faint); font: 12px/1.6 var(--mono); }
       .pane .media-view {
         flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
         padding: 12px; background: #000; overflow: auto;
@@ -683,7 +689,7 @@
         header .actions { flex-wrap: nowrap; }
         header .wordmark .by { display: none; }
         header .actions #settings-toggle, header .actions #new-task, header .actions #dev-tab,
-        header .actions #preview-toggle { font-size: 0; gap: 0; padding: 0 8px; }
+        header .actions #preview-toggle, header .actions #browser-toggle { font-size: 0; gap: 0; padding: 0 8px; }
         header .actions .orb { font-size: 11px; }
         header .actions #model { width: 200px; }
       }
@@ -717,6 +723,7 @@
         <select class="pill" id="task-switch" hidden title="Jump to another task window"></select>
         <button class="pill ghost" id="dev-tab" hidden title="Show your dev site in the preview pane beside chat"><span class="orb">▣</span>Dev site</button>
         <button class="pill" id="preview-toggle" title="Show a live preview beside the chat"><span class="orb">▣</span>Preview</button>
+        <button class="pill" id="browser-toggle" title="Watch the browser tab the agent is working in"><span class="orb">◎</span>Browser</button>
         <div class="plus">
           <button class="pill" id="plus" title="Browser, files and changes" aria-haspopup="menu" aria-expanded="false"><span class="orb">+</span></button>
           <div class="plus-menu" id="plus-menu" role="menu" hidden>
@@ -767,6 +774,14 @@
       <div class="col pane" id="pane">
         <div class="frame">
           <div class="core">
+            <div id="browser-view">
+              <div class="bar">
+                <span class="url" id="browser-url">Agent's browser tab</span>
+                <button class="pill ghost" id="browser-close"><span class="orb">✕</span>Close</button>
+              </div>
+              <p id="browser-note">Loading…</p>
+              <img id="browser-image" alt="The browser tab the agent is working in" hidden />
+            </div>
             <div class="tabstrip" id="preview-tabs" role="tablist"></div>
             <div class="bar">
               <input class="url" id="preview-url" value="/preview/" spellcheck="false" />
@@ -2009,9 +2024,7 @@
         if (!state) return;
         previewMode = state.mode;
         setState({ previewMode: state.mode });
-        const shell = $("shell");
-        shell.classList.toggle("preview", state.mode !== "off");
-        shell.classList.toggle("preview-mobile", state.mode !== "off");
+        layoutPane();
         const frame = $("preview-frame");
         const media = $("preview-media");
         const blank = $("preview-blank");
@@ -2046,6 +2059,55 @@
         $("preview-url").value = target;
         if (state.mode === "url") void explainIfBlocked(target);
       }
+
+      function layoutPane() {
+        const open = previewMode !== "off" || browsing;
+        const shell = $("shell");
+        shell.classList.toggle("preview", open);
+        shell.classList.toggle("preview-mobile", open);
+        shell.classList.toggle("browsing", browsing);
+      }
+
+      /* ------------------------------------------------------------------
+         The agent's browser tab, as pictures. View only.
+         ------------------------------------------------------------------ */
+      let browsing = false;
+      let browserClosed = false; // closed by hand: stays closed until the next message
+      let browserRound = 0;
+
+      function setBrowsing(on) {
+        if (browsing === on) return;
+        browsing = on;
+        layoutPane();
+        const round = ++browserRound;
+        if (!on) return;
+        $("browser-note").textContent = "Loading…";
+        $("browser-note").hidden = false;
+        $("browser-image").hidden = true;
+        void watchBrowser(round);
+      }
+
+      async function watchBrowser(round) {
+        while (browsing && round === browserRound) {
+          if (!document.hidden) {
+            const view = await apiFetch("/api/browser-view").then((res) => res.json()).catch(() => ({ error: "Punani is not answering." }));
+            if (round !== browserRound) return;
+            $("browser-note").textContent = view.error || "View only. To click or solve a check, use the tab in Chrome.";
+            $("browser-note").hidden = false;
+            $("browser-image").hidden = !!view.error;
+            if (view.error) return; // reopening the panel tries again
+            $("browser-image").src = view.image;
+            $("browser-url").textContent = view.url;
+          }
+          await new Promise((done) => setTimeout(done, 1500));
+        }
+      }
+
+      $("browser-toggle").onclick = () => {
+        browserClosed = browsing;
+        setBrowsing(!browsing);
+      };
+      $("browser-close").onclick = () => $("browser-toggle").onclick();
 
       async function setPreview(mode, url) {
         const res = await apiFetch("/api/preview", {
@@ -2156,6 +2218,11 @@
       $("viewer-close").onclick = () => $("viewer").close();
 
       $("preview-toggle").onclick = async () => {
+        // With the browser view on top, Preview means "show me the preview".
+        if (browsing) {
+          setBrowsing(false);
+          if (previewMode !== "off") return;
+        }
         if (previewMode === "off") {
           const url = primaryDevUrl();
           if (url && devPreviewTargets.length > 0) await setPreview("url", url);
@@ -2344,12 +2411,17 @@
         const ev = JSON.parse(e.data);
         if (ev.type === "state") { applyState(ev); applyPreview(ev.preview); return; }
         if (ev.type === "preview") { applyPreview(ev); return; }
-        if (ev.type === "user") { userMsg(ev.text, { queued: ev.queued === true }); return; }
+        if (ev.type === "user") { browserClosed = false; userMsg(ev.text, { queued: ev.queued === true }); return; }
         if (ev.type === "history") { rebuildFromHistory(ev.messages); return; }
         if (ev.type === "revert") { applyRevert(ev.text || ""); return; }
         if (ev.type === "assistant") { assistantMsg(ev.text, ev.delta === true); return; }
         if (ev.type === "reasoning") { reasoningMsg(ev.text, ev.delta === true); return; }
-        if (ev.type === "tool_start") { cards[ev.id] = toolCard(ev.tool, ev.args); return; }
+        if (ev.type === "tool_start") {
+          cards[ev.id] = toolCard(ev.tool, ev.args);
+          // Only where chat and pane fit side by side, so no approval card is covered.
+          if (ev.tool === "bash" && /\bbrowser-use\b/.test(ev.args?.command || "") && !browserClosed && matchMedia("(min-width: 1081px)").matches) setBrowsing(true);
+          return;
+        }
         if (ev.type === "tool_end") { const c = cards[ev.id]; if (c) toolEnd(c, ev.output, ev.isError, ev.meta); return; }
         if (ev.type === "diff") { diffCard(ev, ev.id && cards[ev.id] ? cards[ev.id].querySelector(".core") : null); return; }
         if (ev.type === "permission") { permissionCard(ev); return; }

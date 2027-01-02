@@ -1,0 +1,52 @@
+import { spawn } from "node:child_process"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+
+export type BrowserView = { image: string; url: string; title: string } | { error: string }
+
+const NOT_INSTALLED = "browser-use is not installed, so there is no browser to show."
+const NOT_CONNECTED = "Chrome is not connected. Run `browser-use --doctor` in a terminal to see why."
+
+let pending: Promise<BrowserView> | null = null
+
+/** One picture of the tab browser-use is on. Callers during a capture share it. */
+export function captureBrowser(): Promise<BrowserView> {
+  pending ??= capture().finally(() => (pending = null))
+  return pending
+}
+
+async function capture(): Promise<BrowserView> {
+  // The picture can show private pages: a folder only this user can read, gone at once.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "punani-browser-"))
+  const file = path.join(dir, "view.png")
+  const script = [
+    "import json",
+    `capture_screenshot(${JSON.stringify(file)}, max_dim=1200)`,
+    "info = page_info()",
+    'print("PUNANI " + json.dumps({"url": info.get("url", ""), "title": info.get("title", "")}))',
+  ].join("\n")
+  try {
+    const output = await run(script)
+    const line = output.split("\n").find((l) => l.startsWith("PUNANI "))
+    const page = JSON.parse(line!.slice(7)) as { url: string; title: string }
+    return { image: "data:image/png;base64," + fs.readFileSync(file).toString("base64"), ...page }
+  } catch (error) {
+    const { code, syscall } = error as NodeJS.ErrnoException
+    return { error: code === "ENOENT" && syscall?.startsWith("spawn") ? NOT_INSTALLED : NOT_CONNECTED }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function run(script: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("browser-use", [], { stdio: ["pipe", "pipe", "ignore"], timeout: 15_000 })
+    let output = ""
+    child.stdout.on("data", (chunk) => (output += chunk))
+    child.stdin.on("error", () => {})
+    child.on("error", reject)
+    child.on("close", (code) => (code === 0 ? resolve(output) : reject(new Error("browser-use failed"))))
+    child.stdin.end(script)
+  })
+}
