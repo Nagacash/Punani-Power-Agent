@@ -183,10 +183,11 @@ test("Ctrl+C ends the running command and the turn finishes", async () => {
     // Hand it the question. The turn starts and asks for the bash call.
     child.stdin?.write("run the sleep command\n")
 
-    // Wait for the command to be running.
+    // Wait for the command to be running. The file alone is not enough: tee
+    // creates it before the pid is in it.
     const deadline = Date.now() + 30_000
     while (Date.now() < deadline) {
-      if (fs.existsSync(marker) && mock.toolRequested()) break
+      if (stillRunning(marker) && mock.toolRequested()) break
       await sleep(100)
     }
     assert.ok(fs.existsSync(marker), `the command never started. Output:\n${output}`)
