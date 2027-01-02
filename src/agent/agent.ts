@@ -1,4 +1,5 @@
 import path from "node:path"
+import { fitOutput, outputDir } from "../tool/output.js"
 import fs from "node:fs"
 import { log } from "../core/logger.js"
 import type { ChatClient, ChatMessage, ToolCall } from "../llm/client.js"
@@ -61,6 +62,7 @@ export function buildSystemPrompt(
     "",
     "How the work gets done:",
     "- Call tools directly. Do not ask for permission, and do not narrate the steps: do the work.",
+    "- For work with three or more steps, keep the list with the `todo` tool and update it as you go.",
     "- The app asks the user when a change can lose work (overwriting or rewriting a file) and before any shell command that does more than read. That is the only time to stop and say why, in one line.",
     "- A declined call is a decision. Do not run it another way, do not try a different command for the same result, and do not build a workaround. Say what you need and wait.",
     "",
@@ -263,9 +265,11 @@ function sleep(ms: number): Promise<void> {
 export async function runAgentTurn(options: AgentOptions, history: ChatMessage[]): Promise<AgentTurnResult> {
   const { tools, signal } = options
   // The one place every front end passes through, so none of them can forget.
-  const context: ToolContext = isBroadRoot(options.projectRoot)
+  const guarded: ToolContext = isBroadRoot(options.projectRoot)
     ? { ...options.context, requestPermission: (request) => options.context.requestPermission({ ...request, confirm: true }) }
     : options.context
+  // Output that was cut is saved outside the project, and has to be readable.
+  const context: ToolContext = { ...guarded, allowedReadDirs: [...(guarded.allowedReadDirs ?? []), outputDir()] }
   // The model and its client can change mid-turn, when a provider throttles.
   let client = options.client
   let model = options.model
@@ -576,7 +580,7 @@ async function runToolCall(
     const withImage: ChatMessage = {
       role: "tool",
       content: [
-        { type: "text", text: fitOutput(result.output, model) },
+        { type: "text", text: fitOutput(result.output, call.name, model?.contextWindow) },
         { type: "image_url", image_url: { url: `data:${result.image.mime};base64,${result.image.data}` } },
       ],
       toolCallId: call.id,
@@ -587,28 +591,10 @@ async function runToolCall(
     return result
   }
 
-  const plain: ChatMessage = { role: "tool", content: fitOutput(result.output, model), toolCallId: call.id, name: call.name }
+  const plain: ChatMessage = { role: "tool", content: fitOutput(result.output, call.name, model?.contextWindow), toolCallId: call.id, name: call.name }
   messages.push(plain)
   added.push(plain)
   return result
-}
-
-/**
- * Cut a tool result down to what the model can take, about a quarter of its
- * context. The start and the end stay: they hold the command's first output
- * and how it finished.
- */
-function fitOutput(output: string, model: ModelInfo | undefined): string {
-  // A token is about four characters, so a quarter of the window in tokens
-  // is the window's size in characters.
-  const limit = Math.min(100_000, Math.max(8_000, model?.contextWindow ?? 32_000))
-  if (output.length <= limit) return output
-  const half = Math.floor(limit / 2) - 100
-  return (
-    output.slice(0, half) +
-    `\n\n[${output.length - half * 2} characters left out. Narrow the command, search, or read a smaller part to see them.]\n\n` +
-    output.slice(-half)
-  )
 }
 
 /** What makes a call the same call: the tool and what it was asked to do. */
