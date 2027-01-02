@@ -10,7 +10,7 @@ const NOT_CONNECTED = "Chrome is not connected. Run `browser-use --doctor` in a 
 
 let pending: Promise<BrowserView> | null = null
 
-/** One picture of the tab browser-use is on. Callers during a capture share it. */
+/** One picture of the whole page in the tab browser-use is on. Callers during a capture share it. */
 export function captureBrowser(): Promise<BrowserView> {
   pending ??= capture().finally(() => (pending = null))
   return pending
@@ -19,18 +19,22 @@ export function captureBrowser(): Promise<BrowserView> {
 async function capture(): Promise<BrowserView> {
   // The picture can show private pages: a folder only this user can read, gone at once.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "punani-browser-"))
-  const file = path.join(dir, "view.png")
+  const file = path.join(dir, "view.jpg")
   const script = [
-    "import json",
-    `capture_screenshot(${JSON.stringify(file)}, max_dim=1200)`,
+    "import base64, json",
     "info = page_info()",
+    // The whole page, not only what Chrome shows, 1200px wide and cut off at 6000.
+    'width, height = info["w"], min(max(info["ph"], info["h"]), 6000)',
+    'clip = {"x": 0, "y": 0, "width": width, "height": height, "scale": min(1, 1200 / (width * js("devicePixelRatio")))}',
+    'shot = cdp("Page.captureScreenshot", format="jpeg", quality=70, captureBeyondViewport=height > info["h"], clip=clip)',
+    `open(${JSON.stringify(file)}, "wb").write(base64.b64decode(shot["data"]))`,
     'print("PUNANI " + json.dumps({"url": info.get("url", ""), "title": info.get("title", "")}))',
   ].join("\n")
   try {
     const output = await run(script)
     const line = output.split("\n").find((l) => l.startsWith("PUNANI "))
     const page = JSON.parse(line!.slice(7)) as { url: string; title: string }
-    return { image: "data:image/png;base64," + fs.readFileSync(file).toString("base64"), ...page }
+    return { image: "data:image/jpeg;base64," + fs.readFileSync(file).toString("base64"), ...page }
   } catch (error) {
     const { code, syscall } = error as NodeJS.ErrnoException
     return { error: code === "ENOENT" && syscall?.startsWith("spawn") ? NOT_INSTALLED : NOT_CONNECTED }
