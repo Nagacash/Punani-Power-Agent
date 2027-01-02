@@ -11,9 +11,10 @@ export function isBotCheck(status: number, body: string): boolean {
   return status === 403 || status === 429 || /content=["']0;\s*url=\/httpservice\/retry\/enablejs|<title>Just a moment\.\.\.<\/title>/.test(body)
 }
 
-const BOT_CHECK =
+export const BOT_CHECK =
   "The site answered with a bot check, so this is not the page. A real browser can read it: " +
-  "load the browser-use skill with skill_load and follow it. Do not try to solve a CAPTCHA. " +
+  "load the browser-use skill with skill_load and follow it. To read the open page's text, run " +
+  'print(js("document.body.innerText")[:5000]) and do not name a variable js. Do not try to solve a CAPTCHA. ' +
   "If there is no such skill or it fails, say the page could not be read."
 
 /** Fetch a public HTTP(S) URL and return text for the model (landing pages, docs). */
