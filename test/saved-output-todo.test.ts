@@ -118,6 +118,16 @@ test("a file that vanishes during cleanup does not stop the save", { skip: proce
   }
 })
 
+test("reading saved output does not load the whole file", async (t) => {
+  const dir = path.join(paths.dataDir, "tool-output")
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, "paged.txt")
+  fs.writeFileSync(file, "one\ntwo\nthree\nfour\n")
+  t.mock.method(fs, "readFileSync", () => assert.fail("the whole file was read"))
+  const read = await readTool.run({ path: file, offset: 2, limit: 2 }, { ...context, allowedReadDirs: [dir] })
+  assert.match(read.output, /\(4 lines\) \[truncated\]\n2\ttwo\n3\tthree$/)
+})
+
 test("saved output older than a week is removed", async () => {
   const dir = path.join(paths.dataDir, "tool-output")
   fs.mkdirSync(dir, { recursive: true })
