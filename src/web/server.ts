@@ -1448,10 +1448,12 @@ export class WebServer {
     if (this.busy) {
       this.messageQueue.push({ text: text.trim(), images })
       this.hub.send({ type: "user", text: text.trim(), queued: true })
-      this.hub.send({
-        type: "notice",
-        text: `Follow-up queued (${this.messageQueue.length}). It will run when the current turn finishes.`,
-      })
+      // A turn that is waiting for an answer finishes only once it has one.
+      const then =
+        this.permissions.size > 0
+          ? "Punani is waiting for your approval: answer the card, or press Stop."
+          : "It will run when the current turn finishes."
+      this.hub.send({ type: "notice", text: `Follow-up queued (${this.messageQueue.length}). ${then}` })
       return { ok: true, queued: true, queueLength: this.messageQueue.length }
     }
 
