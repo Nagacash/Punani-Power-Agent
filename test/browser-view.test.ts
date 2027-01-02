@@ -9,15 +9,19 @@ import { WebServer } from "../src/web/server.ts"
 /** A stand-in browser-use: writes the picture it was asked for and names a page. */
 const FAKE = `#!${process.execPath}
 const script = require("fs").readFileSync(0, "utf8")
-const file = JSON.parse(script.match(/capture_screenshot\\((".*?")/)[1])
+// Only a script that asks for the page beyond the window gets a picture.
+if (!script.includes("captureBeyondViewport=")) process.exit(1)
+const file = JSON.parse(script.match(/open\\((".*?")/)[1])
 require("fs").writeFileSync(file, "picture")
-process.stdout.write('PUNANI {"url": "https://example.com/", "title": "Example"}\\n')
+// The title reports which browser-use daemon was asked: Punani's own, with its own tab.
+process.stdout.write('PUNANI {"url": "https://example.com/", "title": "' + process.env.BU_NAME + '"}\\n')
 `
 
 test("the browser view returns the agent's tab, only to a signed-in caller", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "punani-view-"))
   fs.writeFileSync(path.join(home, "browser-use"), FAKE, { mode: 0o755 })
   const before = process.env.PATH
+  delete process.env.BU_NAME
   const server: any = new WebServer(new ConfigStore(path.join(home, "config.json")), {
     projectRoot: home,
     port: 0,
@@ -29,9 +33,9 @@ test("the browser view returns the agent's tab, only to a signed-in caller", asy
   try {
     process.env.PATH = home
     assert.deepEqual(await get(), {
-      image: "data:image/png;base64," + Buffer.from("picture").toString("base64"),
+      image: "data:image/jpeg;base64," + Buffer.from("picture").toString("base64"),
       url: "https://example.com/",
-      title: "Example",
+      title: "punani",
     })
     assert.equal((await fetch(url)).status, 401)
 

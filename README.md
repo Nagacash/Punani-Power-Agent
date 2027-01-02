@@ -773,7 +773,7 @@ carries no transitive dependencies.
 | **Open a project** | The header has the project name. Click it, or use **Open a project** on the empty screen. A folder browser lists your home folder and every mounted drive, so an external disk works too. |
 | **Add a key** | **Settings** in the header. Providers, Media and MCP. A key is typed into a masked field, sent to the local server, and written to the 0600 config file. It is never shown again. |
 | **See the result** | **Preview** opens a live pane beside the chat. The project is served from disk and reloads by itself when you change a file. |
-| **Watch it browse** | **Browser** shows pictures of the tab the agent is working in with `browser-use`, and opens by itself when it starts browsing. View only: click in Chrome. |
+| **Watch it browse** | **Browser** shows pictures of the tab the agent is working in with `browser-use`, and opens by itself when it starts browsing. View only: click in Chrome. Punani gets its own tab, so it never shows one of yours on its own. |
 | **Point at your dev server** | Type `http://localhost:5173` in the preview bar and the pane frames your running Vite or Next dev server instead. |
 | **Approve an action** | The same permission cards as the terminal: Allow once, Always, Reject, with a reason. |
 | **Generate media** | The Media tab configures Kling and ElevenLabs. The ElevenLabs voice list is public, so you can pick a voice before you have a key. |

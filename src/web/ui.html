@@ -607,7 +607,9 @@
       #browser-view { display: none; }
       .shell.browsing .pane .core > * { display: none; }
       .shell.browsing .pane .core > #browser-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-      #browser-view img { flex: 1; width: 100%; min-height: 0; object-fit: contain; }
+      /* The picture is the whole page: it scrolls here. A short one sits in the middle. */
+      #browser-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+      #browser-scroll img { width: 100%; flex: none; margin: auto 0; }
       #browser-view p { margin: 0; padding: 10px 12px; color: var(--paper-faint); font: 12px/1.6 var(--mono); }
       .pane .media-view {
         flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
@@ -785,7 +787,7 @@
                 <button class="pill ghost" id="browser-close"><span class="orb">✕</span>Close</button>
               </div>
               <p id="browser-note">Loading…</p>
-              <img id="browser-image" alt="The browser tab the agent is working in" hidden />
+              <div id="browser-scroll"><img id="browser-image" alt="The browser tab the agent is working in" hidden /></div>
             </div>
             <div class="tabstrip" id="preview-tabs" role="tablist"></div>
             <div class="bar">

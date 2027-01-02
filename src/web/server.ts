@@ -234,6 +234,9 @@ export class WebServer {
     private readonly config: ConfigStore,
     private readonly options: WebOptions,
   ) {
+    // Punani gets its own browser-use tab, so neither the agent nor the browser
+    // view lands on one of yours. Commands the agent runs inherit the name.
+    process.env.BU_NAME ||= "punani"
     this.sessions = new SessionStore()
     this.boundPort = options.port
     this.registry = new ProviderRegistry(config)
