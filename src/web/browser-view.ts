@@ -23,9 +23,15 @@ async function capture(): Promise<BrowserView> {
   const script = [
     "import base64, json",
     "info = page_info()",
-    // The whole page, not only what Chrome shows, 1200px wide and cut off at 6000.
-    'width, height = info["w"], min(max(info["ph"], info["h"]), 6000)',
-    'clip = {"x": 0, "y": 0, "width": width, "height": height, "scale": min(1, 1200 / (width * js("devicePixelRatio")))}',
+    // The whole page, not only what Chrome shows, 1200px wide. Chrome cannot make a picture
+    // much past 16000px tall, so a page longer than 13 times its width is cut off there.
+    // Some sites leave sections undrawn until they are on screen, which leaves them black here.
+    `js("for (const e of document.querySelectorAll('*')) if (getComputedStyle(e).contentVisibility === 'auto') e.style.setProperty('content-visibility', 'visible', 'important')")`,
+    'width = info["w"]',
+    'height = min(max(info["ph"], info["h"]), width * 13)',
+    // Chrome takes the clip in screen units, which differ from page pixels on a zoomed page.
+    'zoom = cdp("Page.getLayoutMetrics")["cssVisualViewport"].get("zoom", 1)',
+    'clip = {"x": 0, "y": 0, "width": width * zoom, "height": height * zoom, "scale": min(1, 1200 / (width * js("devicePixelRatio")))}',
     'shot = cdp("Page.captureScreenshot", format="jpeg", quality=70, captureBeyondViewport=height > info["h"], clip=clip)',
     `open(${JSON.stringify(file)}, "wb").write(base64.b64decode(shot["data"]))`,
     'print("PUNANI " + json.dumps({"url": info.get("url", ""), "title": info.get("title", "")}))',
