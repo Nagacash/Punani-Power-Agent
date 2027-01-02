@@ -37,6 +37,7 @@ import { EventHub, PermissionQueue } from "./events.js"
 import { PreviewServer, mediaKindForFilename, mimeForFilename, previewMayRead } from "./preview.js"
 import { devPreviewTargets } from "./dev-preview.js"
 import { listWebInstances, nextTaskLabel, registerWebInstance, unregisterWebInstance } from "./instances.js"
+import { captureBrowser } from "./browser-view.js"
 import { spawnTaskWindow } from "./spawn-task.js"
 import { Settings } from "./settings.js"
 import { log } from "../core/logger.js"
@@ -1255,6 +1256,8 @@ export class WebServer {
     switch (route) {
       case "state":
         return json(response, this.snapshot())
+      case "browser-view":
+        return json(response, await captureBrowser())
       case "message":
         return json(
           response,
