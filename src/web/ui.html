@@ -607,7 +607,7 @@
       #browser-view { display: none; }
       .shell.browsing .pane .core > * { display: none; }
       .shell.browsing .pane .core > #browser-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-      #browser-view img { width: 100%; min-height: 0; object-fit: contain; object-position: top; }
+      #browser-view img { flex: 1; width: 100%; min-height: 0; object-fit: contain; }
       #browser-view p { margin: 0; padding: 10px 12px; color: var(--paper-faint); font: 12px/1.6 var(--mono); }
       .pane .media-view {
         flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
@@ -683,8 +683,13 @@
         .shell.preview.preview-mobile .pane { display: flex; }
         .shell.preview.preview-mobile .col:not(.pane) { display: none; }
       }
+      /* Watching the browser: the picture gets most of the screen, chat keeps the rest. */
+      @media (min-width: 1081px) {
+        .shell.preview.browsing { grid-template-columns: minmax(300px, 30%) minmax(0, 1fr); }
+        .shell.browsing .rail { display: none; }
+      }
       /* One row: the less used buttons shrink to their icons. Their titles still name them. */
-      @media (min-width: 641px) and (max-width: 1400px) {
+      @media (min-width: 641px) {
         header { flex-wrap: nowrap; gap: 12px; }
         header .actions { flex-wrap: nowrap; }
         header .wordmark .by { display: none; }
