@@ -114,13 +114,15 @@ export function renderDiff(path: string, before: string, after: string, maxLines
       break
     }
     const line = lines[index]!
-    const number = style.gray(String(line.newLine ?? line.oldLine ?? "").padStart(5))
-    if (line.kind === "add") {
-      process.stdout.write(`  ${style.green("+")} ${number} ${style.green(line.text)}\n`)
-    } else if (line.kind === "remove") {
-      process.stdout.write(`  ${style.red("-")} ${number} ${style.red(line.text)}\n`)
+    const number = String(line.newLine ?? line.oldLine ?? "").padStart(5)
+    if (line.kind === "context") {
+      process.stdout.write(`    ${style.gray(number)} ${style.gray(line.text)}\n`)
     } else {
-      process.stdout.write(`  ${style.gray(" ")} ${number} ${style.gray(line.text)}\n`)
+      const [sign, paint] = line.kind === "add" ? ["+", style.bgAdd] : ["-", style.bgRemove]
+      const row = `${sign} ${number} ${line.text.replace(/\t/g, "  ")}`
+      // Padded only with colour on, so piped output has no trailing spaces.
+      const width = process.stdout.isTTY ? (process.stdout.columns || 80) - 3 : 0
+      process.stdout.write(`  ${paint(row.padEnd(width))}\n`)
     }
     previous = index
     shown++

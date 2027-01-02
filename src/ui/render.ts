@@ -19,8 +19,16 @@ const MARK_WIDTH = LOGO[0]!.length + 4
 /** Text goes beside the mark when there is room for it, otherwise under it. */
 const beside = (): boolean => columns() >= MARK_WIDTH + 40
 
-/** The opening header: the mark, with name, session, place and model. */
-export function banner(title: string, session: string, place: string, model: string): void {
+/**
+ * The opening header: name, session, place and model. The mark is drawn beside
+ * them the first time; after that the header stays three lines.
+ */
+export function banner(title: string, session: string, place: string, model: string, mark = true): void {
+  if (!mark) {
+    const head = `${style.gold(">_")} ${style.bold(style.white(title))} ${style.gray(`session ${session}`)}`
+    process.stdout.write(`\n ${head}\n   ${place}\n   ${model}\n\n`)
+    return
+  }
   // The path is never shortened: it is how the user checks where the app works.
   const text = [style.bold(style.white(title)), style.gray(`session ${session}`), "", place, model]
   const top = Math.floor((LOGO.length - text.length) / 2)
@@ -84,6 +92,13 @@ export function errorLine(text: string): void {
 
 export function successLine(text: string): void {
   process.stdout.write(`${style.green(symbol.check)} ${text}\n`)
+}
+
+/** How long a turn took, in a few characters. */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  if (ms < 1000) return "<1s"
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
 /** What a finished call did, in a few characters. */

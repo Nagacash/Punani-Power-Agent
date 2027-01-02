@@ -30,6 +30,9 @@ export const style = {
   bgBlue: wrap("44"),
   bgMagenta: wrap("45"),
   bgCyan: wrap("46"),
+  /** Behind the changed lines of a diff. */
+  bgAdd: wrap("48;5;22"),
+  bgRemove: wrap("48;5;52"),
   /** The brand gold, sampled from the logo. */
   gold: wrap("38;5;180"),
   goldBright: wrap("38;5;222"),

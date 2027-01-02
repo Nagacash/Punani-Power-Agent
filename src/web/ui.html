@@ -23,7 +23,7 @@
         --gold-deep: #4a3f24;
         --paper: #ece4d2;
         --paper-dim: #9a927f;
-        --paper-faint: #5f5a4c;
+        --paper-faint: #857e6e;
         --danger: #d4674f;
         --ok: #7fb069;
         --warn: #ccb478;
@@ -345,9 +345,9 @@
       /* ------------------------------------------------------------------
          Tool card
          ------------------------------------------------------------------ */
-      .tool { margin: 0 0 14px; border-radius: 20px; padding: 5px; background: rgba(23, 20, 14, 0.45); border: 1px solid var(--hair-soft); }
-      .tool > .core { border-radius: 16px; background: var(--surface); border: 1px solid var(--hair); overflow: hidden; }
-      .tool .head { display: flex; align-items: center; gap: 10px; padding: 11px 14px; }
+      .tool { margin: 0 0 6px; }
+      .tool > .core { border-radius: 8px; background: var(--surface); border: 1px solid var(--hair); overflow: hidden; }
+      .tool .head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
       .tool .head .name { font: 600 12px/1 var(--mono); color: var(--gold); letter-spacing: 0.06em; }
       .tool .head .args { color: var(--paper-faint); font: 12px/1 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
       .tool .head .state { font: 10px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--paper-faint); }
@@ -355,11 +355,15 @@
       .tool.err .head .state { color: var(--danger); }
       .tool .out {
         border-top: 1px solid var(--hair-soft);
-        padding: 11px 14px;
-        font: 12px/1.6 var(--mono); color: var(--paper-dim);
+        /* The bottom space is a border, so a cut-off line does not show in it. */
+        padding: 6px 12px 0;
+        border-bottom: 6px solid transparent;
+        font: 12px/1.5 var(--mono); color: var(--paper-dim);
         white-space: pre-wrap; word-break: break-word;
-        max-height: 280px; overflow-y: auto;
+        /* Three lines until it is opened. */
+        max-height: 66px; overflow: hidden; cursor: pointer;
       }
+      .tool .out.open, .tool.err .out { max-height: 280px; overflow-y: auto; }
       .tool.err .out { color: #d99a89; }
 
       /* ------------------------------------------------------------------
@@ -372,7 +376,7 @@
       .diff .del { color: var(--danger); }
       .diff pre { margin: 0; padding: 9px 0; font: 12px/1.6 var(--mono); overflow-x: auto; }
       .diff .row { display: flex; gap: 12px; padding: 0 14px; white-space: pre; }
-      .diff .row .n { color: #3d382c; min-width: 4ch; text-align: right; user-select: none; flex: 0 0 auto; }
+      .diff .row .n { color: #6b6556; min-width: 4ch; text-align: right; user-select: none; flex: 0 0 auto; }
       .diff .row.add { background: rgba(127, 176, 105, 0.1); color: #b6d6a8; }
       .diff .row.remove { background: rgba(212, 103, 79, 0.1); color: #e0a292; }
       .diff .row.ctx { color: var(--paper-faint); }
@@ -466,7 +470,7 @@
       .empty h2 { margin: 26px 0 10px; font: 400 30px/1.25 var(--serif); letter-spacing: 0.02em; color: var(--paper); }
       .empty p { margin: 0 auto; color: var(--paper-dim); font-size: 14px; max-width: 430px; }
       .empty .tags { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 26px; }
-      .empty .tags span { font: 10px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold-dim); border: 1px solid var(--hair); border-radius: var(--r-btn); padding: 7px 13px; }
+      .empty .tags > span:not(.pill) { font: 10px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold-dim); border: 1px solid var(--hair); border-radius: var(--r-btn); padding: 7px 13px; }
 
       /* ------------------------------------------------------------------
          Folder browser
@@ -672,6 +676,16 @@
         .shell.preview .pane { display: none; }
         .shell.preview.preview-mobile .pane { display: flex; }
         .shell.preview.preview-mobile .col:not(.pane) { display: none; }
+      }
+      /* One row: the less used buttons shrink to their icons. Their titles still name them. */
+      @media (min-width: 641px) and (max-width: 1400px) {
+        header { flex-wrap: nowrap; gap: 12px; }
+        header .actions { flex-wrap: nowrap; }
+        header .wordmark .by { display: none; }
+        header .actions #settings-toggle, header .actions #new-task, header .actions #dev-tab,
+        header .actions #preview-toggle { font-size: 0; gap: 0; padding: 0 8px; }
+        header .actions .orb { font-size: 11px; }
+        header .actions #model { width: 200px; }
       }
       @media (max-width: 640px) {
         header { width: calc(100% - 24px); margin-top: 12px; padding: 8px 8px 8px 12px; gap: 10px; }
@@ -1441,6 +1455,10 @@
         const out = document.createElement("div");
         out.className = "out";
         out.textContent = output;
+        out.tabIndex = 0;
+        out.title = "Click to show more";
+        out.onclick = () => { if (!String(getSelection())) out.classList.toggle("open"); };
+        out.onkeydown = (event) => { if (event.key === "Enter") out.classList.toggle("open"); };
         core.appendChild(out);
         if (meta && meta.path && meta.provider) {
           const wrap = document.createElement("div");

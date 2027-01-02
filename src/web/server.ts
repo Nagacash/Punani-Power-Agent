@@ -1056,9 +1056,9 @@ export class WebServer {
   h1{font:400 30px/1.2 Didot,"Bodoni 72",Baskerville,Georgia,serif;margin:0 0 14px}
   p{color:#9a927f}
   form{display:flex;gap:9px;margin:22px 0 12px;flex-wrap:wrap}
-  input{flex:1;min-width:220px;background:#0c0b09;border:1px solid rgba(204,180,120,.16);color:#ece4d2;border-radius:999px;padding:13px 18px;font:14px/1 ui-monospace,Menlo,monospace}
+  input{flex:1;min-width:220px;background:#0c0b09;border:1px solid rgba(204,180,120,.16);color:#ece4d2;border-radius:8px;padding:13px 18px;font:14px/1 ui-monospace,Menlo,monospace}
   input:focus{outline:none;border-color:rgba(204,180,120,.4)}
-  button{background:#ccb478;border:1px solid #ccb478;color:#120f07;border-radius:999px;padding:13px 24px;font:600 13px/1 inherit;cursor:pointer}
+  button{background:#ccb478;border:1px solid #ccb478;color:#120f07;border-radius:8px;padding:13px 24px;font:600 13px/1 inherit;cursor:pointer}
   code{background:#17140e;border:1px solid rgba(204,180,120,.12);border-radius:5px;padding:2px 7px;font:13px ui-monospace,Menlo,monospace;color:#ccb478}
   a{color:#ccb478}
   .err{color:#d4674f;font:13px ui-monospace,Menlo,monospace;margin-top:10px}
@@ -1074,7 +1074,7 @@ export class WebServer {
   </form>
   <p style="font:13px ui-monospace,Menlo,monospace">The token is the part after <code>?t=</code> in the link. Run <code>punani web --open</code> to open the signed-in link automatically.</p>
   <p class="err" id="e"${message ? "" : " hidden"}>${message ?? "That token was not accepted. Copy it again from the terminal."}</p>
-  <p class="note">This page is the <strong>local coding agent</strong> on port 4096. It does not use Clerk.
+  <p class="note">This page is the <strong>local coding agent</strong>. It does not use Clerk.
      The email list and Clerk sign-up live on the <a href="${landingUrl()}#join">Punani AI landing page</a>.</p>
 </div>
 <script>

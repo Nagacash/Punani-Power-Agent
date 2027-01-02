@@ -76,8 +76,8 @@ export const writeTool: Tool = {
 export const editTool: Tool = {
   name: "edit",
   description:
-    "Replace an exact string in a file. The oldString must match the file exactly, " +
-    "including whitespace. The user reviews a diff before the change is written.",
+    "Replace a string in a file. Copy oldString from the file, including whitespace. " +
+    "The user reviews a diff before the change is written.",
   permissionAction: "edit",
   parameters: {
     type: "object",
@@ -105,7 +105,9 @@ export const editTool: Tool = {
 
     const content = readTextFile(target.absolute)
     mustBeKnown(context, target, content)
-    const occurrences = countOccurrences(content, oldString)
+    const exact = countOccurrences(content, oldString)
+    const loose = exact === 0 ? matchLines(content, oldString, newString) : undefined
+    const occurrences = loose?.spans.length ?? exact
     if (occurrences === 0) {
       throw new ToolError(
         `oldString was not found in ${target.relative}. It must match exactly, including whitespace and indentation.`,
@@ -117,8 +119,9 @@ export const editTool: Tool = {
       )
     }
 
-    const updated =
-      args.replaceAll === true
+    const updated = loose
+      ? replaceSpans(content, loose.spans.slice(0, args.replaceAll === true ? undefined : 1))
+      : args.replaceAll === true
         ? content.split(oldString).join(newString)
         : content.slice(0, content.indexOf(oldString)) + newString + content.slice(content.indexOf(oldString) + oldString.length)
 
@@ -156,10 +159,85 @@ export const editTool: Tool = {
     context.files?.record(target.absolute, content, updated)
     const stats = diffStats(content, updated)
     return {
-      output: `Edited ${target.relative} (+${stats.additions} -${stats.deletions}, ${occurrences} replacement${occurrences === 1 ? "" : "s"})`,
+      output: `Edited ${target.relative} (+${stats.additions} -${stats.deletions}, ${occurrences} replacement${occurrences === 1 ? "" : "s"})${loose ? ". oldString differed from the file in whitespace or punctuation" : ""}`,
       meta: { path: target.relative, additions: stats.additions, deletions: stats.deletions },
     }
   },
+}
+
+/** Ways of reading a line, from closest to most forgiving. */
+const READINGS: Array<(line: string) => string> = [
+  (line) => line.trimEnd(),
+  (line) => line.trim(),
+  (line) =>
+    line
+      .trim()
+      .replace(/[\u2010-\u2015\u2212]/g, "-")
+      .replace(/[\u2018-\u201b]/g, "'")
+      .replace(/[\u201c-\u201f]/g, '"')
+      .replace(/[\u00a0\u2000-\u200a\u3000]/g, " "),
+]
+
+interface Span {
+  start: number
+  end: number
+  text: string
+}
+
+/**
+ * Find oldString as whole lines when it is not in the file as written, and
+ * give newString the file's indentation and line ends.
+ */
+function matchLines(content: string, oldString: string, newString: string): { spans: Span[] } | undefined {
+  const file = content.split("\n")
+  const wanted = oldString.replace(/\r?\n$/, "").split("\n")
+  if (wanted.every((line) => line.trim() === "")) return undefined
+  const indent = (line: string) => line.slice(0, line.length - line.trimStart().length)
+  const offsets = [0]
+  for (const line of file) offsets.push(offsets.at(-1)! + line.length + 1)
+
+  for (const read of READINGS) {
+    const target = wanted.map(read)
+    const spans: Span[] = []
+    for (let i = 0; i + wanted.length <= file.length; i++) {
+      if (!target.every((line, j) => read(file[i + j]!) === line)) continue
+      const indents = new Map<string, string>()
+      wanted.forEach((line, j) => {
+        if (line.trim() && !indents.has(indent(line))) indents.set(indent(line), indent(file[i + j]!))
+      })
+      const [first] = indents
+      const cr = file[i]!.endsWith("\r") ? "\r" : ""
+      const lines = newString.replace(/\r?\n$/, "").split(/\r?\n/)
+      const text = lines
+        .map((line) => {
+          if (!line.trim()) return line
+          const own = indent(line)
+          const theirs =
+            indents.get(own) ??
+            (first && own.startsWith(first[0]) ? first[1] + own.slice(first[0].length) : own)
+          return theirs + line.slice(own.length)
+        })
+        .join(cr + "\n")
+      // The match ends before the last line's line end, which stays as it is.
+      // A deleted block takes its line end with it.
+      const end =
+        newString === "" && oldString.endsWith("\n")
+          ? offsets[i + wanted.length]!
+          : offsets[i + wanted.length]! - 1 - (file[i + wanted.length - 1]!.endsWith("\r") ? 1 : 0)
+      spans.push({ start: offsets[i]!, end, text: newString === "" ? "" : text })
+      i += wanted.length - 1
+    }
+    if (spans.length) return { spans }
+  }
+  return undefined
+}
+
+function replaceSpans(content: string, spans: Span[]): string {
+  let updated = content
+  for (const span of [...spans].reverse()) {
+    updated = updated.slice(0, span.start) + span.text + updated.slice(span.end)
+  }
+  return updated
 }
 
 /**
