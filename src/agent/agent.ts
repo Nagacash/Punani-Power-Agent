@@ -576,7 +576,7 @@ async function runToolCall(
     const withImage: ChatMessage = {
       role: "tool",
       content: [
-        { type: "text", text: result.output },
+        { type: "text", text: fitOutput(result.output, model) },
         { type: "image_url", image_url: { url: `data:${result.image.mime};base64,${result.image.data}` } },
       ],
       toolCallId: call.id,
@@ -587,10 +587,28 @@ async function runToolCall(
     return result
   }
 
-  const plain: ChatMessage = { role: "tool", content: result.output, toolCallId: call.id, name: call.name }
+  const plain: ChatMessage = { role: "tool", content: fitOutput(result.output, model), toolCallId: call.id, name: call.name }
   messages.push(plain)
   added.push(plain)
   return result
+}
+
+/**
+ * Cut a tool result down to what the model can take, about a quarter of its
+ * context. The start and the end stay: they hold the command's first output
+ * and how it finished.
+ */
+function fitOutput(output: string, model: ModelInfo | undefined): string {
+  // A token is about four characters, so a quarter of the window in tokens
+  // is the window's size in characters.
+  const limit = Math.min(100_000, Math.max(8_000, model?.contextWindow ?? 32_000))
+  if (output.length <= limit) return output
+  const half = Math.floor(limit / 2) - 100
+  return (
+    output.slice(0, half) +
+    `\n\n[${output.length - half * 2} characters left out. Narrow the command, search, or read a smaller part to see them.]\n\n` +
+    output.slice(-half)
+  )
 }
 
 /** What makes a call the same call: the tool and what it was asked to do. */

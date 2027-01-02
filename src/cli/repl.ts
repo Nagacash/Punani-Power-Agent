@@ -49,6 +49,7 @@ import {
   successLine,
   toolLine,
   modelSummary,
+  formatElapsed,
   restyleEcho,
   statusLine,
   userLine,
@@ -142,6 +143,7 @@ export async function startApp(deps: AppDeps): Promise<void> {
     session.id.slice(4, 12),
     `${shortPath(deps.projectRoot)}${info.branch ? style.gray(` (${info.branch}${info.dirty ? "*" : ""})`) : ""}`,
     modelSummary(deps.state.model, deps.state.providerName),
+    !sessions.list().some((stored) => stored.id !== session.id),
   )
   if (isBroadRoot(deps.projectRoot)) {
     warnLine("this is your home folder or above it, so every file and shell action asks first.")
@@ -409,6 +411,7 @@ async function runTurn(deps: AppDeps, permissions: PermissionEngine): Promise<vo
   deps.state.abort = onSigint
 
   startSpinner("thinking")
+  const started = Date.now()
   let result: AgentTurnResult
   try {
     result = await runAgentTurn(
@@ -441,6 +444,8 @@ async function runTurn(deps: AppDeps, permissions: PermissionEngine): Promise<vo
   } else if (result.stoppedReason === "aborted") {
     infoLine("stopped")
   }
+
+  infoLine(`worked for ${formatElapsed(Date.now() - started)}`)
 
   // The messages of the turn, each with the usage of the call that made it.
   sessions.appendTurnMessages(session, result.added, result.steps)
