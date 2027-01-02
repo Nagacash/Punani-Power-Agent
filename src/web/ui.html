@@ -1515,8 +1515,11 @@
       }
 
       function permissionCard(ev) {
+        $("status").textContent = "waiting for your approval";
+        if (log.querySelector(`.perm[data-id="${ev.id}"]`)) return;
         const el = document.createElement("div");
         el.className = "perm";
+        el.dataset.id = ev.id;
         el.innerHTML = `
           <div class="core">
             <div class="band"><span class="act">${esc(permissionLabel(ev.action))}</span><span>needs your approval</span></div>
@@ -1543,6 +1546,7 @@
               body: JSON.stringify({ id: ev.id, reply: btn.dataset.reply, message: input.value || undefined }),
             });
             el.remove();
+            if (busy) $("status").textContent = "working…";
           };
         });
         add(el);
@@ -1669,6 +1673,8 @@
         // being followed.
         if (st.projectInfo?.instructions?.length) bits.push(st.projectInfo.instructions.join(", "));
         $("status").textContent = st.busy ? "working…" : bits.join("  ·  ");
+        // A page opened or reloaded while a question waits has to show it again.
+        for (const p of st.pending || []) permissionCard({ ...p.request, id: p.id });
       }
 
       let taskWindowsList = [];
